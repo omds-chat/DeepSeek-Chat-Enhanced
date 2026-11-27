@@ -273,6 +273,7 @@ export const en = {
   pluginListLoading: 'Loading plugins',
   pluginGroupInstalled: 'Installed plugins',
   pluginGroupInternal: 'Internal plugins',
+  pluginGroupInternalLoadFailed: 'The internal plugin catalog did not load',
   pluginTagUninstalled: 'Not installed',
   pluginGoToMarket: 'Go to market',
   pluginCardDetails: 'Details',
@@ -378,6 +379,8 @@ export const en = {
     'Source trust verification failed ({reason}); you can still install, but decide for yourself whether to continue',
   pluginMarketNotListed: 'Not registered in the official list',
   pluginMarketCatalogUnverified: 'Catalog unverified',
+  pluginMarketSkippedNotice:
+    '{count} catalog entries were skipped: the plugin name or author is unusable as a path segment, or the entry is a duplicate',
   pluginMarketRevisionRegressed:
     'Source manifest revision went back: {layer} {path} from {seen} to {revision}; check whether the source was replaced',
   pluginMarketTrustReasonMissing: 'the source certificate cannot be confirmed',

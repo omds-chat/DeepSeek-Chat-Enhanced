@@ -137,7 +137,7 @@ export const InstalledPlugins = ({
   /** 卡片节点：新装插件按 id 取节点做滚动定位 */
   const cards = useRef(new Map<string, HTMLLIElement>())
 
-  /** 内置内部插件来源的目录条目；市场未就绪或该来源没有运行态时为 null */
+  /** 内置内部插件来源的目录：加载中、拉取失败与有条目三档都取自它 */
   const catalog = useInternalCatalog()
   /** 宿主能力不是插件条目：引擎照常持有它的记录与日志，但任何分组都不列它 */
   const installed = useMemo(
@@ -151,17 +151,21 @@ export const InstalledPlugins = ({
    * 组内顺序沿用来源目录给出的顺序（市场按插件名排好），不另立排序口径。
    */
   const internal = useMemo<InternalEntry[]>(() => {
-    if (catalog === null) {
+    const { sourceId } = catalog
+    if (sourceId === null) {
       return []
     }
     return catalog.plugins
       .map((plugin) => ({
-        sourceId: catalog.sourceId,
+        sourceId,
         id: plugin.manifest?.id ?? toPluginId(plugin.name) ?? plugin.key,
         plugin,
       }))
       .filter((entry) => !installedIds.has(entry.id))
   }, [catalog, installedIds])
+
+  /** 内部插件组此刻有没有可渲染的内容：加载中与拉取失败各占一档，两种都算 */
+  const internalVisible = internal.length > 0 || catalog.loading || catalog.failed
 
   /**
    * 依赖关系状态：徽标与启用开关的可用性都从这里取值。
@@ -580,7 +584,7 @@ export const InstalledPlugins = ({
   if (!ready) {
     return <div className={styles.empty}>{t('pluginEngineUnavailable')}</div>
   }
-  if (installed.length === 0 && internal.length === 0) {
+  if (installed.length === 0 && !internalVisible) {
     return (
       <div className={styles.empty}>
         <div>{t('pluginEmptyInstalled')}</div>
@@ -880,12 +884,44 @@ export const InstalledPlugins = ({
           </ul>
         </section>
       )}
-      {internal.length === 0 ? null : (
+      {/* 拉取中与首读同一形态的骨架，标题位给真标题，条数按内部来源只占两行 */}
+      {catalog.loading ? (
+        <PluginListSkeleton
+          label={t('pluginListLoading')}
+          title={t('pluginGroupInternal')}
+          rows={2}
+        />
+      ) : !internalVisible ? null : (
         <section className={styles.pluginGroup} aria-label={t('pluginGroupInternal')}>
           <div className={styles.pluginGroupHead}>
             <div className={styles.pluginGroupTitle}>{t('pluginGroupInternal')}</div>
           </div>
           <ul className={styles.pluginCards} role="list">
+            {/* 拉取失败给一行可重试的提示，不用空态也不用模态 */}
+            {catalog.failed ? (
+              <li className={styles.pluginCard} role="listitem">
+                <div className={styles.pluginCardHead}>
+                  <div className={styles.pluginCardIcon} aria-hidden="true">
+                    <IconPluginOutline16 />
+                  </div>
+                  <div className={styles.pluginCardMain}>
+                    <div className={styles.pluginCardTitleRow}>
+                      <span className={styles.pluginCardTitleText}>
+                        {t('pluginGroupInternalLoadFailed')}
+                      </span>
+                    </div>
+                    <div className={styles.pluginCardDesc}>
+                      {t(catalog.error ?? 'pluginMarketStatusFailed')}
+                    </div>
+                  </div>
+                  <div className={styles.pluginCardEnd}>
+                    <Button variant="outlined" size="s" onClick={catalog.retry}>
+                      {t('pluginMarketRetry')}
+                    </Button>
+                  </div>
+                </div>
+              </li>
+            ) : null}
             {internal.map((entry) => {
               const { id, plugin, sourceId } = entry
               const installing = busy?.id === id && busy.action === 'install'
@@ -961,19 +997,32 @@ export const InstalledPlugins = ({
 }
 
 /**
- * 首读占位：与卡片同刻度的四行骨架。
+ * 分组占位：与卡片同刻度的骨架行，首读与单个来源共用这一种形态。
  * 行盒高度取真实文字行的行高（组标题 14/22、卡标题 14/20、卡描述 13/18），
  * 图标位沿用 48 的卡图标盒，右端预留开关 36 + 间距 8 + 图标钮 28。
+ * 给了 title 就用真标题占位，只让卡片区落骨架。
  */
-const PluginListSkeleton = ({ label }: { label: string }) => (
+const PluginListSkeleton = ({
+  label,
+  title = null,
+  rows = 4,
+}: {
+  label: string
+  title?: string | null
+  rows?: number
+}) => (
   <div className={styles.pluginGroup} role="status" aria-label={label}>
-    <div className={styles.pluginGroupHead} aria-hidden="true">
-      <span className={clsx(styles.skeletonText, styles.skeletonHeading)}>
-        <span className={clsx(styles.skeletonFill, styles.skeletonBar)} />
-      </span>
+    <div className={styles.pluginGroupHead} aria-hidden={title === null ? true : undefined}>
+      {title === null ? (
+        <span className={clsx(styles.skeletonText, styles.skeletonHeading)}>
+          <span className={clsx(styles.skeletonFill, styles.skeletonBar)} />
+        </span>
+      ) : (
+        <div className={styles.pluginGroupTitle}>{title}</div>
+      )}
     </div>
     <ul className={styles.pluginCards} aria-hidden="true">
-      {[0, 1, 2, 3].map((row) => (
+      {Array.from({ length: rows }, (_, row) => (
         <li key={row} className={styles.pluginCard}>
           <div className={styles.pluginCardHead}>
             <span

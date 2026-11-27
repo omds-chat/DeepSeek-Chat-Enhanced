@@ -261,6 +261,7 @@ export const zh = {
   pluginListLoading: '正在读取插件',
   pluginGroupInstalled: '已安装插件',
   pluginGroupInternal: '内部插件',
+  pluginGroupInternalLoadFailed: '内部插件目录未能加载',
   pluginTagUninstalled: '未安装',
   pluginGoToMarket: '前往市场',
   pluginCardDetails: '详情',
@@ -359,6 +360,7 @@ export const zh = {
   pluginMarketTrustUntrustedHint: '来源信任校验未通过（{reason}），仍可安装，请自行判断是否继续使用',
   pluginMarketNotListed: '未在官方清单登记',
   pluginMarketCatalogUnverified: '目录数据未校验',
+  pluginMarketSkippedNotice: '{count} 条目录条目被跳过：插件名或作者名不可用作路径段，或条目重复',
   pluginMarketRevisionRegressed:
     '来源清单 revision 回退：{layer} {path} 由 {seen} 变为 {revision}，请留意来源是否被替换',
   pluginMarketTrustReasonMissing: '无法确认该来源的证书',
