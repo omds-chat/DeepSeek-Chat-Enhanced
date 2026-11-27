@@ -1112,7 +1112,8 @@ export const installPluginEngine = (): PluginEngine => {
           state: 'unverified' as SignatureState,
         }
     const signature: SignatureState = outcome.state
-    // 来源结论只看本地结论：链通过且验签通过才是 confirmed，链不通过与拿不到证书都是确定的负面结论
+    // 来源结论只看本地结论：链通过且验签通过才是 confirmed；链不通过与验签不通过是确定的负面结论，
+    // 没有材料时验签没做，结论为 unknown
     const { verdict, reason: verdictReason } = sourceVerdictOf({
       // 调用方没有给出来源信息时按「完全不知道来源」处理，结论为 unknown
       hasSource: source !== undefined,
@@ -1122,6 +1123,10 @@ export const installPluginEngine = (): PluginEngine => {
     // 链校验不通过时不会发起 CMS 验签，把这一步结论写进引擎日志便于排查
     if (material.eec !== '' && outcome.chain !== 'ok') {
       pushEngineLog(`install ${target}: certificate chain ${outcome.chain}, cms skipped`)
+    }
+    // 材料不齐时同样是「没做校验」，与验签不通过区分开，排查时先看有没有材料
+    if (!hasSignatureMaterial(material)) {
+      pushEngineLog(`install ${target}: no signature material, source verdict ${verdict}`)
     }
     if (signature === 'failed') {
       // 签名不通过只提示，不阻断安装；安装记录标记为 failed，界面保留标识

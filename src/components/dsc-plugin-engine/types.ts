@@ -86,13 +86,14 @@ export type SignatureState = 'verified' | 'unverified' | 'failed'
 /**
  * 来源结论。
  * confirmed 表示合集证书链已在本地校验通过且 CMS 验签通过；
- * failed 表示校验未通过：证书链不通过（含过期、非本根签发、被吊销）,或拿不到证书、验签不通过；
- * unknown 表示完全没有来源信息；local 表示本地安装,不参与来源判定。
+ * failed 表示校验做过且没过：证书链不通过（含过期、非本根签发、被吊销）,或 CMS 验签不通过；
+ * unknown 表示无法确认：没有来源信息,或没有可校验的材料、本地不具备校链条件而没做校验；
+ * local 表示本地安装,不参与来源判定。
  * 信任清单的结论不参与这里的判定,只用于界面展示来源是否被官方认可。
  */
 export type SourceVerdict = 'confirmed' | 'failed' | 'unknown' | 'local'
 
-/** 来源结论的原因；只有 failed 有值,其余为 null */
+/** 来源结论的原因；只有 failed 有值：chain 链不通过, revoked 已吊销, other 验签不通过 */
 export type SourceVerdictReason = 'chain' | 'revoked' | 'other' | null
 
 /** 来源信任判定；与插件市场的来源信任状态取值一致 */

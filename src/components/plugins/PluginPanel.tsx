@@ -87,6 +87,7 @@ export const PluginPanel = () => {
           <PluginSettingsDetail
             pluginId={detailPluginId}
             pluginName={detail?.name ?? detailPluginId}
+            plugin={detail ?? null}
             onBack={closePluginDetail}
           />
         </div>

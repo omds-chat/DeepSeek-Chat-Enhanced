@@ -249,13 +249,16 @@ export const en = {
   pluginSourceHost: 'Host',
   pluginVerdictConfirmed: 'Source confirmed',
   pluginVerdictFailed: 'Source verification failed',
-  pluginVerdictFailedChain: 'Source certificate verification failed',
-  pluginVerdictFailedRevoked: 'Source certificate has been revoked',
-  pluginVerdictFailedMissingCert: 'Source certificate is missing',
   pluginVerdictUnknown: 'Source unconfirmed',
+  pluginVerdictLocal: 'Installed locally',
+  pluginVerdictWithReason: '{verdict} ({reason})',
+  pluginVerdictReasonChain: 'the certificate chain did not verify',
+  pluginVerdictReasonRevoked: 'the certificate has been revoked',
+  pluginVerdictReasonSignature: 'the signature does not match the artifact',
+  pluginVerdictReasonMissing: 'no verifiable signature material',
+  pluginVerdictReasonCertMissing: 'the source certificate is missing',
   pluginLegacyInstallHint:
     'This plugin was installed by an older version; reinstall it to get full source confirmation',
-  pluginVerdictLocal: 'Installed locally',
   pluginSignatureInvalid:
     'Plugin {id} failed signature verification; use it only if you accept the risk',
   pluginSignatureRevoked:

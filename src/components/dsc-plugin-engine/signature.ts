@@ -351,9 +351,9 @@ export const verifyArtifact = async (
 export type SourceVerdictInput = {
   /** 是否有来源信息；宿主内联安装或本地包没有来源，结论为 unknown */
   hasSource: boolean
-  /** 证书链结论；none 表示没有拿到证书 */
+  /** 证书链结论；none 表示没有拿到证书或本地不具备校链条件 */
   chain: ChainState
-  /** CMS 验签结论；没有通过链校验的证书时为 null */
+  /** CMS 验签结论；没有材料、没有通过链校验的证书或验签未执行时为 null */
   cms: boolean | null
 }
 
@@ -366,7 +366,8 @@ export type SourceVerdictResult = {
 /**
  * 来源结论：证书链在本地校验通过且 CMS 验签通过才算已确认。
  * 链不通过（过期、非本根签发、被吊销）为 failed 并按 chain 或 revoked 区分原因；
- * 拿不到证书或验签不通过为 failed 并记为 other；完全没有来源信息才为 unknown。
+ * CMS 验签执行过且不通过为 failed 并记为 other；
+ * 没有可校验的材料或本地不具备校链条件时验签根本没做，结论留在 unknown。
  * 信任清单的结论不参与判定，只用于界面展示来源是否被官方认可。
  */
 export const sourceVerdictOf = (input: SourceVerdictInput): SourceVerdictResult => {
@@ -382,5 +383,9 @@ export const sourceVerdictOf = (input: SourceVerdictInput): SourceVerdictResult 
   if (input.chain === 'ok' && input.cms === true) {
     return { verdict: 'confirmed', reason: null }
   }
-  return { verdict: 'failed', reason: 'other' }
+  // 只有验签真正返回不通过才算校验未通过；cms 为 null 表示这一步没执行
+  if (input.cms === false) {
+    return { verdict: 'failed', reason: 'other' }
+  }
+  return { verdict: 'unknown', reason: null }
 }

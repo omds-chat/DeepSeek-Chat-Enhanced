@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslate, type TranslationKey } from '../../i18n/index.js'
 import { pluginReasonText } from '../../i18n/pluginReasons.js'
-import { isUnlistedTrust, verdictTextKey } from '../../i18n/pluginVerdicts.js'
+import { isUnlistedTrust, verdictText } from '../../i18n/pluginVerdicts.js'
 import {
   market,
   readRecordDataBase,
@@ -631,14 +631,21 @@ export const InstalledPlugins = ({
               // 卡片只留名称、版本、状态与徽标在标题行，其余中性补充统一排到描述行下方
               const notes: CardNote[] = [{ text: t(sourceLabel(plugin)) }]
               if (plugin.source !== null && plugin.source.kind !== 'builtin') {
+                const verdict = verdictText(
+                  plugin.sourceVerdict,
+                  plugin.sourceVerdictReason,
+                  plugin.sourceTrustFailure
+                )
+                const conclusion = t(verdict.key)
                 notes.push({
-                  text: t(
-                    verdictTextKey(
-                      plugin.sourceVerdict,
-                      plugin.sourceVerdictReason,
-                      plugin.sourceTrustFailure
-                    )
-                  ),
+                  // 结论在前、原因在后：窄屏折行时结论仍排在行首，不会被原因挤掉
+                  text:
+                    verdict.reasonKey === null
+                      ? conclusion
+                      : t('pluginVerdictWithReason', {
+                          verdict: conclusion,
+                          reason: t(verdict.reasonKey),
+                        }),
                   danger: plugin.sourceVerdict === 'failed',
                 })
               }

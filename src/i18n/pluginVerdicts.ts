@@ -6,7 +6,7 @@ import type {
   SourceVerdictReason,
 } from '../components/dsc-plugin-engine/types.js'
 
-/** 来源结论的基础文案键 */
+/** 来源结论的基础文案键；四档结论各一句 */
 const VERDICT_KEYS: Record<SourceVerdict, TranslationKey> = {
   confirmed: 'pluginVerdictConfirmed',
   failed: 'pluginVerdictFailed',
@@ -14,29 +14,44 @@ const VERDICT_KEYS: Record<SourceVerdict, TranslationKey> = {
   local: 'pluginVerdictLocal',
 }
 
+/** 结论与原因的文案键；原因缺失时界面只显示结论 */
+export type VerdictText = {
+  key: TranslationKey
+  reasonKey: TranslationKey | null
+}
+
 /**
- * 来源结论文案键。
- * failed 按原因细分：链校验失败与证书吊销各自成句；
- * 信任清单登记了证书但证书文件缺失时单列「来源证书缺失」，其余（含产物验签未通过）用通用文案。
+ * 来源结论文案。
+ * 结论固定按四档给出（已确认、校验未通过、未确认、本地安装），原因另给一句短说明：
+ * 未通过分证书链、证书吊销与签名不匹配三支；
+ * 未确认分「清单登记了证书但文件缺失」与「没有可校验的材料」两支。
  */
-export const verdictTextKey = (
+export const verdictText = (
   verdict: SourceVerdict,
   reason: SourceVerdictReason,
   trustFailure?: SourceTrustFailure
-): TranslationKey => {
-  if (verdict !== 'failed') {
-    return VERDICT_KEYS[verdict]
+): VerdictText => {
+  if (verdict === 'failed') {
+    const reasonKey: TranslationKey | null =
+      reason === 'chain'
+        ? 'pluginVerdictReasonChain'
+        : reason === 'revoked'
+          ? 'pluginVerdictReasonRevoked'
+          : reason === 'other'
+            ? 'pluginVerdictReasonSignature'
+            : null
+    return { key: VERDICT_KEYS.failed, reasonKey }
   }
-  if (reason === 'chain') {
-    return 'pluginVerdictFailedChain'
+  if (verdict === 'unknown') {
+    return {
+      key: VERDICT_KEYS.unknown,
+      reasonKey:
+        trustFailure === 'missing'
+          ? 'pluginVerdictReasonCertMissing'
+          : 'pluginVerdictReasonMissing',
+    }
   }
-  if (reason === 'revoked') {
-    return 'pluginVerdictFailedRevoked'
-  }
-  if (trustFailure === 'missing') {
-    return 'pluginVerdictFailedMissingCert'
-  }
-  return 'pluginVerdictFailed'
+  return { key: VERDICT_KEYS[verdict], reasonKey: null }
 }
 
 /**

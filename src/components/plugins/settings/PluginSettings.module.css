@@ -109,6 +109,32 @@
   overflow-wrap: anywhere;
 }
 
+/*
+ * 来源结论行: 结论在前、原因在后, 两段都可折行。
+ * 窄屏时原因换到下一行, 结论留在行首, 不会被挤掉。
+ */
+.detailVerdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.detailVerdictFailed {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.detailVerdictPlain {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.detailVerdictReason {
+  color: var(--dsw-alias-label-tertiary);
+}
+
 /* 分节区: 节间距 32 */
 .detailSections {
   display: flex;
