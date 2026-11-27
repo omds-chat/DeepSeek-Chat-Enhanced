@@ -54,10 +54,23 @@ export type PostJsonResult = {
   status: number
 }
 
-/** 只接受 text/* 与 application/json，其余一律拒绝 */
+/**
+ * text/* 之外额外当作文本读取的 MIME 白名单。
+ * 证书是 PEM 文本，只是 MIME 不叫 text/*：静态服务与 GitHub Pages 把 .crt
+ * 标成 application/x-x509-ca-cert，只认 text/* 就会把 200 的证书判为不可读。
+ * 只补证书类，不加 application/octet-stream 这类通用二进制。
+ */
+const EXTRA_TEXT_MIMES: ReadonlySet<string> = new Set([
+  'application/json',
+  'application/x-x509-ca-cert',
+  'application/pkix-cert',
+  'application/x-pem-file',
+])
+
+/** 只接受 text/* 与白名单里的类型，其余一律拒绝 */
 const isTextual = (contentType: string): boolean => {
   const mime = contentType.split(';')[0].trim().toLowerCase()
-  return mime.startsWith('text/') || mime === 'application/json'
+  return mime.startsWith('text/') || EXTRA_TEXT_MIMES.has(mime)
 }
 
 const encoder = new TextEncoder()

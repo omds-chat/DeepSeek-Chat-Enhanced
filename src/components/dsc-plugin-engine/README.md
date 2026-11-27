@@ -51,7 +51,7 @@ dsc-plugin-engine/
 | `slots` | 否 | 申请的 UI 槽位白名单(`nav.panel`、`conversation.tabs`、`settings.page`、`session.panel.section`、`nav.side`、`composer.toolbar`、`composer.notice`、`overlay.notice`、`message.actions`、`menu.item`),申请能力 `ui:slot` 后只允许登记这里逐个声明的槽位;槽位名必须在槽位枚举内且不得重复,枚举之外的槽位按 `unknown-slot` 拒绝 |
 | `assets` | 否 | 声明的可下载资产,字段形状见「assets:download」一节;只允许出现在申请了能力 `assets:download` 的清单里,缺块、空块、字段不合格或 `id` 重复按 `invalid-manifest` 拒绝,出现在未申请该能力的清单里同样按 `invalid-manifest` 拒绝(二选一取「拒绝」,与槽位白名单缺失同口径) |
 
-清单的 `id` 由插件名收敛而来：去掉 `@scope/` 前缀后转小写,非 `[a-z0-9-]` 的字符折叠为连字符,再去掉首尾连字符。收敛结果立即按清单规则 `^[a-z][a-z0-9-]{2,63}$` 校验,字符形态或长度不合规时安装按 `invalid-manifest` 拒绝,原因说明指向插件命名而不是笼统的清单非法。规则只有 `pluginId.ts` 一处实现,离线包、在线安装与插件市场都引用它,同一插件经不同路径得到同一个 id。
+清单的 `id` 由插件名收敛而来：去掉 `@scope/` 前缀后转小写,非 `[a-z0-9-]` 的字符折叠为连字符,再去掉首尾连字符。收敛结果立即按清单规则 `^[a-z][a-z0-9-]{2,63}$` 校验,字符形态或长度不合规时安装按 `invalid-manifest` 拒绝,原因说明指向插件命名而不是笼统的清单非法。规则只有 `pluginId.ts` 一处实现,离线包、在线安装与插件市场都引用它,同一插件经不同路径得到同一个 id。剥作用域那一步在其 `stripScope` 里,市场拼站点目录(`plugins/<作者>/<去掉作用域的段>/`)也用它,两处对 `@scope/name` 的理解不会漂移。
 
 清单可以随产物一起导出：`export const manifest = {...}`,也可以挂在 `default` 导出对象上,模块顶层优先。`installFromUrl(url)` 省略清单时使用产物自带的 `manifest`;两者都没有时安装被拒绝,原因为 `invalid-manifest`。
 
@@ -190,7 +190,7 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 
 联网受引擎管控:插件对外取数的通道只有 `context.net`(第三方当前拿不到)与 `context.assets`(只读远端资产)。第三方插件需要网页级联网时由宿主决定是否开放。这条口径是契约约束,不是技术隔离:插件产物与宿主同源运行在页面主线程里,引擎无法从技术上阻止同源代码直接调用浏览器全局的 `fetch`,直接调用属于不合规,不能作为插件可以自行联网的依据。
 
-请求约束全部由 `dsc-core` 的 `net.ts` 落实：只允许 https 与 GET,不发送 Cookie 与自定义请求头(`credentials: 'omit'`),只接受 `text/*` 与 `application/json` 响应,响应体上限 512KB,超时 10 秒并用 `AbortController` 真正中止请求。网络失败与解析失败由插件自行降级,引擎不弹宿主提示。
+请求约束全部由 `dsc-core` 的 `net.ts` 落实：只允许 https 与 GET,不发送 Cookie 与自定义请求头(`credentials: 'omit'`),只接受 `text/*`、`application/json` 与证书类 MIME(`application/x-x509-ca-cert`、`application/pkix-cert`、`application/x-pem-file`)响应,响应体上限 512KB,超时 10 秒并用 `AbortController` 真正中止请求。网络失败与解析失败由插件自行降级,引擎不弹宿主提示。
 
 `context.net.postJson` 面向不计结果的计数请求：只允许 https 与 JSON 请求体,请求体与响应体上限各 4KB,超时 5 秒,不跟随重定向,响应体丢弃只回传状态码。它复用 `net:fetch` 的授予口径,但用自己的限流窗口,避免计数请求挤占读取预算。
 

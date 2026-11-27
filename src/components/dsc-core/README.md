@@ -97,9 +97,13 @@ dsc-core/
 | 协议 | 只允许 `https:`,重定向后的最终地址同样校验 |
 | 方法 | 只允许 GET |
 | 请求头 | 不发送自定义请求头,`credentials` 固定 `omit`,不携带 Cookie |
-| 响应类型 | 只接受 `text/*` 与 `application/json`,其余直接拒绝 |
+| 响应类型 | 只接受 `text/*`、`application/json` 与证书类 MIME(`application/x-x509-ca-cert`、`application/pkix-cert`、`application/x-pem-file`),其余直接拒绝 |
 | 响应体 | 上限 512KB,流式读取中超限立即中止并抛错 |
 | 超时 | 10 秒,超时用 `AbortController` 真正中止请求 |
+
+证书类是响应类型白名单里唯一按内容判定的例外。来源站点的 `certs/*.crt` 由静态服务与 GitHub Pages 标成 `application/x-x509-ca-cert`,而证书本身是 PEM 文本,只认 `text/*` 会把 200 的证书判成不可读,市场与引擎因此取不到来源自带的证书,只能退化到信任清单或内嵌材料。白名单只补证书类,`application/octet-stream` 这类通用二进制不加:它会把任意二进制按 UTF-8 解成乱码文本交出去,体积上限拦不住这种误读。
+
+离线用例在 `src/components/dsc-core/net.test.ts`,用构造的 `Response` 覆盖同一份 PEM 在不同 MIME 下的可读性,不发网络请求,跑法见 `pnpm test`。
 
 ### 计数请求的额外约束
 

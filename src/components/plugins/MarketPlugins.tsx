@@ -586,7 +586,7 @@ export const MarketPlugins = ({
         )
 
   /*
-   * 结论行：清单结论一行、下载计数说明一行，最多两行。
+   * 结论行：清单结论、被跳过的目录条目、下载计数说明各一行，最多三行。
    * 刷新失败但仍有上次目录时，失败原因独占第一行，过期结论不再重复播报。
    * 聚合视图下按来源各出一条再去重，同类结论不重复铺行。
    */
@@ -615,6 +615,10 @@ export const MarketPlugins = ({
     if (manifestNotes.length > 0) {
       lines.push(manifestNotes.join(' · '))
     }
+    // 被跳过的条目单独一行：目录条目有数据问题时这里必须留出口，不静默吞掉
+    if (state.skipped > 0) {
+      lines.push(t('pluginMarketSkippedNotice', { count: state.skipped }))
+    }
     const countNotes: string[] = []
     if (state.meta?.downloadCountEnabled === true) {
       countNotes.push(t('pluginMarketCountNotice'))
@@ -627,7 +631,7 @@ export const MarketPlugins = ({
     }
     return lines
   }
-  const notices = [...new Set(scopedRuntimes.flatMap(noticeLines))].slice(0, 2)
+  const notices = [...new Set(scopedRuntimes.flatMap(noticeLines))].slice(0, 3)
 
   const refreshSelected = () => {
     if (selectedId !== null) {
