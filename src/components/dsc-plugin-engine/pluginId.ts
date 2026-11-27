@@ -10,16 +10,22 @@ const ID_CHARSET = /^[a-z][a-z0-9-]*$/
 /** 收敛结果不合规的原因 */
 export type PluginIdProblem = 'charset' | 'length'
 
-/** 把插件名收敛成 id 形状；@scope/name 取 name 部分，不做合法性判定 */
-const converge = (name: string): string => {
+/**
+ * 剥掉 @scope/ 前缀：取登记名里 / 之后的部分，没有作用域时原样返回。
+ * 插件 id 收敛与市场拼站点目录共用这一处规则，作用域的写法只在实现里出现一次。
+ */
+export const stripScope = (name: string): string => {
   const slash = name.startsWith('@') ? name.indexOf('/') : -1
-  const base = slash >= 0 ? name.slice(slash + 1) : name
-  return base
+  return slash >= 0 ? name.slice(slash + 1) : name
+}
+
+/** 把插件名收敛成 id 形状；@scope/name 取 name 部分，不做合法性判定 */
+const converge = (name: string): string =>
+  stripScope(name)
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-+|-+$/g, '')
-}
 
 /** 校验已收敛的 id；合规返回 null */
 export const pluginIdProblem = (id: string): PluginIdProblem | null => {

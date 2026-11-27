@@ -21,7 +21,7 @@ import {
 import { collectionCertPaths, normalizeCollectionId } from '../../services/trust/collection.js'
 import { isHttpsOrLocalUrl } from '../../utils/url.js'
 import { CORE_CAPABILITIES, type CoreCapabilityId } from '../dsc-core/types.js'
-import { toPluginId } from '../dsc-plugin-engine/pluginId.js'
+import { stripScope, toPluginId } from '../dsc-plugin-engine/pluginId.js'
 import { SLOT_NAMES, type SlotName } from '../dsc-plugin-engine/pluginSlots.js'
 import {
   MOUNT_POINTS,
@@ -135,8 +135,12 @@ export type MarketClient = {
   checkRemoved(url: string): Promise<RemovedVerdict>
 }
 
-/** 目录条目 */
-type CatalogEntry = { name: string; author: string; tags: string[] }
+/**
+ * 目录条目。
+ * name 是 plugins.json 里的登记名，可带作用域，用于展示、去重与计数上报；
+ * segment 是站点目录用的路径段，即登记名剥掉 @scope/ 之后的部分。
+ */
+type CatalogEntry = { name: string; segment: string; author: string; tags: string[] }
 
 /** 版本清单 */
 type VersionList = { latest: string; versions: string[] }
@@ -225,7 +229,10 @@ export const parsePluginsIndex = (text: string): { entries: CatalogEntry[]; skip
     return null
   }
   const entries: CatalogEntry[] = []
+  /** 登记名去重：同一插件重复登记时只留第一条 */
   const seen = new Set<string>()
+  /** 目录去重：两个登记名剥掉作用域后落到同一目录，目录里只可能有一份产物 */
+  const dirs = new Set<string>()
   let skipped = 0
   for (const item of parsed) {
     if (!isRecord(item)) {
@@ -240,16 +247,20 @@ export const parsePluginsIndex = (text: string): { entries: CatalogEntry[]; skip
     }
     const pluginName = name.trim()
     const authorName = author.trim()
-    if (!isSegment(pluginName) || !isSegment(authorName)) {
+    // 路径只认剥掉作用域后的段；带 @ 与 / 的登记名本身不是合法段
+    const segment = stripScope(pluginName)
+    if (!isSegment(segment) || !isSegment(authorName)) {
       skipped += 1
       continue
     }
     const key = authorName + '/' + pluginName
-    if (seen.has(key)) {
+    const dir = authorName + '/' + segment
+    if (seen.has(key) || dirs.has(dir)) {
       skipped += 1
       continue
     }
     seen.add(key)
+    dirs.add(dir)
     const tags: string[] = []
     if (Array.isArray(item.tag)) {
       for (const tag of item.tag) {
@@ -258,7 +269,7 @@ export const parsePluginsIndex = (text: string): { entries: CatalogEntry[]; skip
         }
       }
     }
-    entries.push({ name: pluginName, author: authorName, tags })
+    entries.push({ name: pluginName, segment, author: authorName, tags })
   }
   return { entries, skipped }
 }
@@ -679,11 +690,12 @@ const loadPlugin = async (
   context: CatalogContext,
   entry: CatalogEntry
 ): Promise<CatalogPlugin | null> => {
-  if (!isSegment(entry.name) || !isSegment(entry.author)) {
+  if (!isSegment(entry.segment) || !isSegment(entry.author)) {
     return null
   }
+  // 站点目录按去掉作用域的段分层，作者目录下的 author_pub.pem 与段同级
   const authorPath = 'plugins/' + entry.author + '/'
-  const basePath = authorPath + entry.name + '/'
+  const basePath = authorPath + entry.segment + '/'
   const [l2, l3] = await Promise.all([
     context.verifier.open(authorPath),
     context.verifier.open(basePath),
@@ -701,6 +713,7 @@ const loadPlugin = async (
     return {
       key: entry.author + '/' + entry.name,
       name: entry.name,
+      segment: entry.segment,
       author: entry.author,
       tags: entry.tags,
       latest: null,
@@ -734,6 +747,7 @@ const loadPlugin = async (
   return {
     key: entry.author + '/' + entry.name,
     name: entry.name,
+    segment: entry.segment,
     author: entry.author,
     tags: entry.tags,
     latest: versionList.latest,
@@ -745,6 +759,10 @@ const loadPlugin = async (
     error: parsedMeta === null ? 'pluginMarketMetaFailed' : null,
   }
 }
+
+/** 插件在来源站点上的目录：作者目录加去掉作用域的段，取件与安装计划共用 */
+const pluginDirOf = (plugin: CatalogPlugin): string =>
+  'plugins/' + plugin.author + '/' + plugin.segment + '/'
 
 /** 拉取整个目录；并发受限，顺序在结果里统一排序 */
 const loadCatalog = async (
@@ -947,10 +965,7 @@ export const createMarketClient = (
       }
     }
     for (const plugin of plugins) {
-      conclusionsCache.set(
-        joinUrl(baseUrl, 'plugins/' + plugin.author + '/' + plugin.name + '/'),
-        plugin.conclusions
-      )
+      conclusionsCache.set(joinUrl(baseUrl, pluginDirOf(plugin)), plugin.conclusions)
     }
     return putRuntime({
       id: source.id,
@@ -1259,10 +1274,11 @@ export const createMarketClient = (
       if (plugin.latest === null) {
         return null
       }
-      if (!isSegment(plugin.name) || !isSegment(plugin.author) || !isSegment(plugin.latest)) {
+      // 路径只用段与作者名；登记名带作用域时不是合法段
+      if (!isSegment(plugin.segment) || !isSegment(plugin.author) || !isSegment(plugin.latest)) {
         return null
       }
-      const pluginPath = 'plugins/' + plugin.author + '/' + plugin.name + '/'
+      const pluginPath = pluginDirOf(plugin)
       const versionPath = pluginPath + plugin.latest + '/'
       const baseUrl = runtime.baseUrl
       const eecUrls = collectionCertPaths(runtime.collectionId).map((path) =>

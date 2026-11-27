@@ -74,7 +74,10 @@ export type RuntimeMeta = {
 export type CatalogPlugin = {
   /** 合集内唯一键，形如 author/name */
   key: string
+  /** 登记名；来自 plugins.json 的 plugin_name，可带 @scope/ 前缀，用于展示与身份判定 */
   name: string
+  /** 站点路径段：登记名剥掉 @scope/ 之后的部分，所有取件路径都用它拼接 */
+  segment: string
   author: string
   tags: string[]
   /** 最新版本号；versions.json 缺失时为 null */

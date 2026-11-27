@@ -62,12 +62,27 @@ dsc-market/
 2. 在 trusted-manifest 的 `index.json` 里按来源 id 与合集标识名查找合集条目。找到时按该条目的 `eec` 路径拉取证书,用内置根证书校验证书链:通过记为可信,不通过或证书缺失记为不可信;清单里没有该来源时记为未登记。这一步只给出「是否被官方认可」的展示结论,来源结论由引擎按本地链校验与验签给出。
 3. 取来源证书,三档顺序见下节;清单已登记时直接用清单里的那份,省一次请求。
 4. 识别目录数据模型:先探测合集模型的特征文件 `manifest.json` 与 `plugins.json`,再探测整站模型的特征文件 `web_files.json` 与证书;两种都不成立时按未确认处理,不报错。见下节「目录数据的两种模型」。
-5. 取 `<base_url>/plugins.json` 得到插件目录索引,每条包含 `plugin_name`、`author`、`tag`。该文件在识别模型时已取回一次,不重复请求。
+5. 取 `<base_url>/plugins.json` 得到插件目录索引,每条包含 `plugin_name`、`author`、`tag`。该文件在识别模型时已取回一次,不重复请求。`plugin_name` 是登记名,可带 `@scope/` 前缀;站点目录按去掉作用域的段分层,两者的分工见下节「登记名与路径段」。
 6. 校验根目录材料并据此确定目录结论:合集模型取 `<base_url>/manifest.json` 与 `manifest.json.sig` 按 L1 验签,再用它校验根 `meta.json` 与 `plugins.json` 的哈希;整站模型取 `web_files.json` 与签名,先在本地校验证书链,再用证书验清单签名,最后按清单逐文件验签 `meta.json` 与 `plugins.json`。
 7. 对每个插件取 `<base_url>/plugins/<author>/<plugin>/` 的校验材料并校验 `versions.json` 与该版本 `meta.json`:合集模型用 L3 清单,整站模型用这两个文件各自的 `<文件>.sig`。合集模型另取 `<base_url>/plugins/<author>/manifest.json` 按 L2 清单验签,取出 `author_pub.pem` 登记的哈希;整站模型没有 L2 清单,该哈希缺省,引擎按未校验作者公钥哈希处理。拿到 `versions.json` 的 `latest` 后取该版本 `meta.json` 作为展示信息,并由同一份 `meta.json` 推导安装清单(见下节)。
 8. 安装时用 `<base_url>/plugins/<author>/<plugin>/<latest>/plugin.js` 作为产物地址,并把该版本目录 `dataBase` 与插件目录 `pluginBase` 一并交给引擎入库,后续检查更新直接按 `dataBase` 请求,不必再从 `plugins.json` 反查。目录数据结论与各层 revision 随安装来源交给引擎(整站模型没有清单 revision,该字段为空)。签名材料的地址同样交给引擎:合集证书有两个来源,清单已登记时把 `eec` 一起交给引擎(优先使用,省一次请求),同时给出 `eecUrls` 即来源自带的地址列表,按顺序为 `<base_url>/certs/<合集 id>/<合集 id>-eec.crt`、`<base_url>/certs/<合集 id>-eec.crt` 与兜底的 `<base_url>/eec.pem`(嵌套布局是当前公开发布布局,扁平路径只在旧站点存在、留作兼容,`eec.pem` 最后兜底);引擎先用内置根 CA 校验证书链,通过后才验签,链不通过时结论为 `failed` 且不发起 CMS 验签。CMS 签名取同版本目录的 `plugin.js.sig`,作者签名取 `plugin.js.author.sig` 与 `plugins/<author>/author_pub.pem`。
 
 合集的可信性由「根 CA 签发的 EEC」证明,没有额外的合集信任签名(旧结构见 [信任链与 PKI 签名](../../../docs/user/develop/basic/trust-chain.md))。同一个来源的信任材料必须同址取用,避免把 A 地址的签名与 B 地址的证书拼在一起。
+
+### 登记名与路径段
+
+登记名(identity)与站点路径段(path segment)是两件事,读索引时一次分开,后面各用各的:
+
+| 字段 | 取值 | 用途 |
+|:---:|:---:|:---:|
+| `plugin_name` | `plugins.json` 原样,可带 `@scope/` | 展示、去重键、安装记录、计数上报里的插件名 |
+| 路径段 | `plugin_name` 剥掉 `@scope/` 后的部分 | `plugins/<作者>/<段>/` 之后的所有取件路径 |
+
+剥作用域的规则只有引擎的 `stripScope`(`src/components/dsc-plugin-engine/pluginId.ts`)一处实现,插件 id 收敛(`toPluginId`)与市场拼路径共用它。因此 `plugin_name` 为 `@scope/dsc-x`、作者为 `acme` 时,登记名记作 `@scope/dsc-x`,站点目录是 `plugins/acme/dsc-x/`;版本目录、`versions.json`、`meta.json`、`plugin.js`、`plugin.js.sig`、`plugin.js.author.sig` 与作者目录下的 `author_pub.pem` 全部由这个段拼出。
+
+索引里结构不符的条目(不是对象、缺 `plugin_name` 或 `author`、段或作者名不能安全拼进地址)与落到同一目录的重复条目只计数,不进入目录;计数写在来源运行态的 `skipped` 上,由市场页的结论行给出中性说明。
+
+离线用例在 `src/components/dsc-market/client.test.ts`:登记名 `@scope/dsc-x`、站点目录 `plugins/acme/dsc-x/` 时取得到 `versions.json` 与 `meta.json`,条目不被跳过,安装计划的产物、签名与作者公钥地址都用路径段拼出。取件走伪造的 net 能力,清单取件用的 `fetch` 一并打桩,用例不发网络请求,跑法见 `pnpm test`。
 
 ### meta.json 与安装清单
 
@@ -232,7 +247,7 @@ dsc-market/
 | 顶部 | 来源浮层:名称、当前生效的 `base_url`、信任状态与下载计数标识;用户来源另有刷新、编辑、排序与删除,内置来源只留中性说明「内置来源,不可修改」;新增来源表单 |
 | 主体 | 选中来源的插件目录:插件名、作者、标签、最新版本、简介(来自该版本的 `meta.json`)与安装按钮 |
 
-来源不可信或未在清单登记时,安装按钮第一次点击转为 3 秒确认态,确认后才调用引擎;不可信来源额外显示「不可信」标识与警告文案。目录上方的来源文案只反映清单结论: 判定为不可信时按原因显示「来源证书校验未通过」或「来源证书已被吊销」,未在清单登记时显示中性标注「未在官方清单登记」。来源结论「来源已确认」出现在已安装插件列表,由引擎按本地链校验与验签给出;已确认但未在清单登记时,列表额外补一条同样的中性标注;信任清单登记了证书但证书文件缺失时,列表显示「来源证书缺失」而不是通用文案。
+目录上方的中性说明最多三行,按序为清单结论(目录未校验、清单 revision 回退、未在官方清单登记)、被跳过的目录条目(仅当来源的 `skipped` 大于 0 时出现,写明条数与原因类别)与下载计数说明。来源不可信或未在清单登记时,安装按钮第一次点击转为 3 秒确认态,确认后才调用引擎;不可信来源额外显示「不可信」标识与警告文案。目录上方的来源文案只反映清单结论: 判定为不可信时按原因显示「来源证书校验未通过」或「来源证书已被吊销」,未在清单登记时显示中性标注「未在官方清单登记」。来源结论「来源已确认」出现在已安装插件列表,由引擎按本地链校验与验签给出;已确认但未在清单登记时,列表额外补一条同样的中性标注;信任清单登记了证书但证书文件缺失时,列表显示「来源证书缺失」而不是通用文案。
 
 ## 对外接口
 
@@ -272,7 +287,7 @@ await client?.checkRemoved('https://example.com/plugins/a/demo/1.0.0/plugin.js')
 | 整站清单缺失、验签失败或逐文件验签不通过 | 目录照常展示,该来源标记为「目录数据未校验」,不写失败原因 |
 | 某层清单 revision 小于本地记录值 | 来源运行态追加一条回退提示,只警告不阻断 |
 | 两种模型的特征文件都不成立 | 目录照常展示,结论一律为未校验,不发警告、不报错 |
-| 结构不符的目录条目 | 跳过并计入 `skipped` |
+| 结构不符或落到同一目录的目录条目 | 跳过并计入 `skipped`;市场页在结论行提示条数与原因类别 |
 | 更新检查的 `versions.json` 未超过 5 分钟 | 复用缓存的最新版本号 |
 | 更新检查的请求超时或失败 | 该插件不显示任何更新标注 |
 
