@@ -1,0 +1,194 @@
+# Plugin User Guide
+
+This guide is for end users. It explains how to view, install, and manage plugins in DeepSeek-Chat-Enhanced.
+
+## What plugins can do
+
+dsc plugins extend the app's existing capabilities in the browser. Available capabilities include:
+
+| Capability | What it means for users |
+|:---:|:---:|
+| Read the conversation list and conversation content | Plugins can read conversation titles, message text, and attachment descriptions |
+| Rename conversations | Plugins can organize conversation titles according to rules |
+| Subscribe to conversation switch events | Plugins can respond when you switch conversations |
+| Show host notices | Plugins can display the app's unified notice bar |
+| Save their own local settings | Plugins can save their own configuration locally in the browser |
+| Adjust request parameters | Plugins can add parameters to one request before you send a message (sampling temperature, nucleus sampling, output limit, stop words, system prompt); values outside the allowed range are clipped by the engine |
+| Read remote assets | Plugins can read text or byte assets over https from a URL (read-only, no cookies, with size limits and a timeout); the first time a plugin accesses a site, you are notified once |
+
+Request parameter patches affect only how that one request is generated. They do not change content already saved in the conversation, and they do not send your messages anywhere else on your behalf. Plugins have a time budget of only 10 milliseconds to compute a patch; if they time out or fail, the request is sent with its original parameters.
+
+Plugins cannot directly change the page layout or add buttons; any visible notices produced by plugins go through the app's existing notice bar and wording.
+
+## Where to open the plugin panel
+
+- The "Plugins" button at the bottom of the sidebar.
+- When the sidebar is collapsed, the entry is the plugin icon in the top-left button group.
+
+The plugin page replaces the conversation view in the main area. Click the "Plugins" button again, click any conversation, or click "New chat" to return to the conversation. The plugin page consists of a title, segmented tabs, and a bottom install bar:
+
+| Area | Content |
+|:---:|:---:|
+| Installed | Plugin name, version, state, source, and actions |
+| Plugin market | The plugin list read from the plugin index; you can refresh the index and install directly |
+| Install from URL | The URL input box and the "Install" button at the bottom of the "Installed" tab |
+| Install from file | The "Install from file" button next to the URL input box; choose an offline package and install it |
+
+## How to install a plugin from a URL
+
+1. Open the plugin panel.
+2. Paste the plugin artifact URL into the "Install from URL" input box. The URL must start with `https://`; loopback addresses may use `http://localhost`, `http://127.0.0.1`, or `http://[::1]`. All other schemes and hosts are rejected, and a notice below the input box says the URL is invalid.
+3. Click "Install". On success, the app shows "Plugin installed", and the plugin is enabled automatically.
+4. In "Installed", confirm that the state is "Running".
+
+The plugin information needed for installation comes from the manifest bundled with the artifact; you do not need to fill it in separately.
+
+If installation reports that the plugin artifact URL cannot be fetched, the app also checks the removed-plugin lists published by each plugin source:
+
+| Case | Message |
+|:---:|:---:|
+| The link points to a plugin that the source has removed | This plugin is no longer supported by that plugin source; please look for other sources |
+| The plugin is not in any list | This plugin cannot be found; check the link |
+| None of the lists can be reached | The original installation failure message is shown, with no conclusion drawn |
+
+A removed-plugin result does not delete any local installation record or plugin data; whether to keep them is up to you.
+
+Installing from a URL and installing from a local offline package share the same limit: a single artifact must not exceed 2 MB. The limit comes from the need to store the code text in IndexedDB: unusually large artifacts would take up storage quota, and the limit is the same for online and local installs. If the limit is exceeded, installation is rejected and you are told to trim the artifact and repackage it.
+
+Installation records are kept locally in the browser and restored automatically the next time you open the page. Restoration uses the plugin code saved locally at install time and does not access the artifact URL again. If that code cannot be loaded, the plugin is shown as "Failed to start", without affecting other plugins or use of the page.
+
+## How to install a plugin from a local file
+
+1. Open the plugin panel.
+2. Click "Install from file" and choose an offline package file. The file picker accepts one file at a time and only `.zip` and `.tgz`.
+3. In the confirmation dialog that appears, check the plugin name, version, author, license, signature state, and whether it is already installed.
+4. Click "Confirm install". On success, the app shows "Plugin installed", and the plugin is enabled automatically.
+
+Offline packages come in two formats:
+
+| Format | Artifact location | Notes |
+|:---:|:---:|:---:|
+| zip | Package root directory | The root directly contains `meta.json` and `plugin.js`, with optional author signatures `plugin.js.author.sig` and `author_pub.pem` |
+| npm package (`.tgz`) | `package/dist/` | Only the artifact under this directory is installed; everything else under `package/` is ignored |
+
+Before installation, the following checks run in order. If any check fails, the remaining checks stop immediately, the reason is shown in the confirmation dialog, and no system dialog is shown:
+
+| Check | Message on failure |
+|:---:|:---:|
+| The package must contain `meta.json` and `plugin.js` | Says which file is missing |
+| Plugin code does not exceed 2 MB | Says the limit is exceeded and asks you to trim the artifact and repackage it |
+| `meta.json` is valid UTF-8 text | Says the manifest content is invalid |
+| `meta.json` can be parsed, `name`, `version`, and `author` are non-empty, and `version` consists of three numeric segments | Says the manifest content is invalid |
+| When `dependencies.dsc` is present, its value must be a single-segment version range | Says the manifest content is invalid |
+| `plugin.js` is restorable UTF-8 text | Says the offline package cannot be parsed |
+| When the package contains both `plugin.js.author.sig` and `author_pub.pem`, the signature is verified as agreed | Says signature verification failed; you can still confirm installation |
+
+Signatures and risks:
+
+- When the package includes signature material, the plugin code is verified before installation and every time the page is opened. If verification fails, you are notified, but installation and startup are not blocked; decide for yourself whether to keep using the plugin.
+- A package without signature material can still be installed, but the confirmation dialog shows "No signature provided", and the plugin is shown as "Unverified" in "Installed". For an unverified plugin, you cannot confirm whether its code has been modified.
+- Offline packages do not go through the plugin market and have no source trust verification. Install only offline packages that you packaged yourself or obtained from a trusted author.
+- If a plugin with the same id is already installed, it is not overwritten; uninstall it in "Installed" first.
+- Uninstalling does not delete the plugin's local data; reinstalling a plugin with the same id can still read the data written previously.
+
+## Plugin signature states
+
+The plugin code signature is verified before installation and every time the page is opened. There are three possible results:
+
+| Result | Display in the UI |
+|:---:|:---:|
+| Passed | "Verified" |
+| No signature provided | "Unverified"; you are asked to judge for yourself |
+| Verification failed | "Verification failed", with a notice; the plugin is still installed and started |
+
+A signature can only prove that a file matches what the signer signed at signing time; it cannot prove that the signer is trustworthy. To check whether a source is trustworthy, see the "Trusted", "Untrusted", and "Not registered in the official list" labels in "Plugin market". For the signature system and verification flow, see [Trust chain and PKI signatures](../develop/basic/trust-chain.md).
+
+The source verdict and the signature state are independent of each other. The source verdict is likewise shown below the plugin name and is given in four tiers, with a short one-sentence reason following the verdict (when the text wraps to the next line on a narrow screen, the verdict still comes first). When both the certificate chain and signature verification pass, the verdict is "Source confirmed"; when the source is not registered in the official list, a neutral "Not registered in the official list" note is added. When verification was performed and did not pass, the verdict is "Source verification failed", with the reasons "the certificate chain did not verify", "the certificate has been revoked", or "the signature does not match the artifact". When there is no verifiable signature material or the source is entirely unknown, the verdict is "Source unconfirmed", with the reason "no verifiable signature material"; when the trust list registers a certificate but the file is missing, the reason is instead "the source certificate is missing". Local offline packages are "Installed locally" and do not take part in source verification. The details page shows the same verdict and reason line.
+
+## How to enable, disable, and uninstall
+
+The action column in the "Installed" list always has three buttons, plus "Update available" and "Reinstall", which appear depending on the situation:
+
+| Button | Effect |
+|:---:|:---:|
+| Enable / Disable | Disabling immediately revokes the plugin's capabilities and event subscriptions; enabling runs the plugin's startup logic again. When dependencies are not satisfied, the Enable button is greyed out and hovering explains which id is missing; disabling is rejected while any enabled plugin still depends on it |
+| View logs | Shows the most recent logs written by the plugin, up to 100 entries, and the time they were read |
+| Uninstall | Removes the plugin after a second confirmation; rejected while any enabled plugin depends on it, in which case you must disable the dependents first |
+| Update available | Appears when a newer version is available on the source; after a second confirmation, the old record is uninstalled first and then the new version is installed |
+| Reinstall | Appears when an installation record from before an upgrade lacks the new verification fields; after a second confirmation, the same version recorded is reinstalled, and the plugin's local data is kept |
+
+Installation records from before an upgrade do not have the new verification fields. For such plugins, next to the source verdict the app shows "This plugin was installed by an older version; reinstall it to get full source confirmation", and the action column also offers "Reinstall".
+
+Meanings of the values in the state column:
+
+| State | Meaning |
+|:---:|:---:|
+| Running | Enabled and activated successfully |
+| Disabled | Disabled; capabilities and event subscriptions have been revoked |
+| Failed to start | Threw an error or timed out while being enabled; check the logs to diagnose |
+| Not started | Registered but not activated |
+
+## Dependencies
+
+A plugin can declare dependencies on other plugins in its manifest. Dependencies take effect at all four points: installation, enabling, disabling, and uninstalling. The "Installed" list always shows the current state with two badges:
+
+| Badge | Meaning | Effect |
+|:---:|:---:|:---:|
+| Missing dependency | A plugin it depends on is not installed or not enabled | The Enable button is greyed out and hovering explains which id is missing; enabling has no effect in this case and the plugin stays disabled |
+| Blocked by dependents | An enabled plugin depends on it | Both disabling and uninstalling are rejected; disable the dependents first |
+
+When a dependency is disabled, uninstalled, or fails to start at runtime, plugins that depend on it are automatically disabled with a notice, and the reason is likewise shown below the plugin name. As a result, there is no state in which a plugin is running while a dependency is unavailable.
+
+## Differences between built-in and external plugins
+
+| Item | Built-in plugins | External plugins |
+|:---:|:---:|:---:|
+| Source column | Built-in | External; those installed from a local file show "Local" |
+| Installation | Loaded with the app | Install from URL, from the plugin market, or from a local file |
+| Uninstall | Cannot be uninstalled; the button is disabled and notes that built-in plugins are loaded by the host | Can be uninstalled |
+| Read external web pages | Yes, only over https and without cookies | Cannot read web pages; can only read remote assets from a URL |
+| Default state | Enabled by default on first appearance | Enabled immediately after installation; afterwards restored according to your choice |
+
+The built-in plugin is `dsc-market`; it reads the plugin index and provides the list for the "Plugin market" tab.
+
+External plugins cannot use engine capabilities to read arbitrary external web pages: only built-in plugins can read web pages through the engine, so that plugins cannot send page data to arbitrary addresses. External plugins have a narrower channel: read remote assets from a URL, only `https`, only GET, no cookies or custom request headers, and with size limits and a timeout. Network requests from built-in plugins are likewise restricted: only `https` requests and no cookies. The plugin code itself still runs in the page and may make network requests on its own; making network requests on its own does not conform to the plugin specification, and compliant plugins obtain data only through the host's network capabilities. For the risks, see "Security notes" below. For specific limits, see the [dsc plugin development specification](../develop/basic/plugin-develop-spec.md).
+
+## Allowing LAN http provider endpoints
+
+The "General" section of Settings contains an option called "Allow LAN http provider endpoints", which is off by default. It determines whether the provider endpoints declared by plugins may use LAN http addresses:
+
+| Switch state | Base URLs allowed as provider endpoints |
+|:---:|:---:|
+| Off (default) | Any host over `https://`, plus the loopback addresses `http://localhost`, `http://127.0.0.1`, and `http://[::1]` |
+| On | In addition to the above, accepts private network ranges (such as `192.168.1.10` and `10.0.0.5`) and http addresses on other non-loopback hosts |
+
+This switch affects only base URL validation for provider endpoints. Plugin installation sources, plugin market sources, and asset reads still reject LAN http under the original rules and are unaffected by it.
+
+Browsers may block mixed content: when the page is https, requests to LAN http addresses are blocked outright by the browser, so they can only be used for local development or on http pages. LAN endpoints that have already been registered while the switch is on will fail their requests when the switch is turned off because the base URL is no longer available; they can be used again only after it is turned back on. The app does not generate or replace certificates for such addresses.
+
+## Security notes
+
+- Plugins are scripts running in the current page and share its origin. The capability layer limits what plugins can obtain through engine interfaces, but plugin code may still directly read data accessible to the page, including the API Key and conversation content stored in the browser.
+- Install only plugins from sources you trust. Before installing, check the domain and author of the artifact URL; if you are unsure, do not install it.
+- The plugin market lists community works; being listed does not mean a security review has passed.
+- Plugins installed from a local file do not go through the market or source verification. A signature only proves that the plugin code in the package matches what the signer signed; it does not prove that the signer is trustworthy.
+- If you notice unusual behavior, uninstall the plugin immediately and change your API Key; conversation content that has already leaked cannot be taken back.
+- Before uninstalling, you can click "View logs" first to confirm what the plugin actually does.
+
+## Uninstalling and plugin local data
+
+A plugin's own data is saved locally in the browser, with a total limit of 64KB per plugin.
+
+| Action | Effect on plugin data |
+|:---:|:---:|
+| Disable | Kept |
+| Uninstall | Kept. Uninstalling removes only the plugin itself and its installation record; local data stays in the browser |
+| Clearing in Settings → Data | Deletes the local data of the specified plugin or of all plugins |
+| Clearing site data or browser storage | Deleted |
+
+The uninstall confirmation box states that local data will not be deleted, and after uninstalling the UI notes that it can be cleared in Settings → Data. When a plugin with the same id is reinstalled, it can still read the data written previously.
+
+## Further reading
+
+- [User guide index](index.md)
+- [dsc plugin development specification](../develop/basic/plugin-develop-spec.md)

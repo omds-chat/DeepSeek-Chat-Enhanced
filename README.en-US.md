@@ -64,7 +64,7 @@ The bottom of the Installed tab provides two install entries: Install from URL t
 
 Install records and enable states are stored in browser storage and restored the next time the page loads. A plugin from an online source shows Update available when a newer version exists, and can be updated from the panel.
 
-For end-user instructions, see the [plugin user guide](docs/user/guide/plugins.md).
+For end-user instructions, see the [plugin user guide](docs/user/guide/plugins.en-US.md).
 
 
 ## Plugin market

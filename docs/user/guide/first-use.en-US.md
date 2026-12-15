@@ -2,7 +2,7 @@
 
 # First-time Use Guide
 
-This guide explains how to enter your DeepSeek API Key when you open DeepSeek-Chat-Enhanced for the first time, why you need it, how billing works, and how to continue when something goes wrong. For installing and managing plugins, see the [plugin user guide](plugins.md).
+This guide explains how to enter your DeepSeek API Key when you open DeepSeek-Chat-Enhanced for the first time, why you need it, how billing works, and how to continue when something goes wrong. For installing and managing plugins, see the [plugin user guide](plugins.en-US.md).
 
 ## Before you start
 
@@ -33,7 +33,7 @@ API Keys are issued and managed by the DeepSeek platform. DeepSeek-Chat-Enhanced
 
 - The API Key is stored only in the local storage of the current browser; switching browsers, clearing site data, or changing devices requires entering it again.
 - Exporting chat history does not include the API Key; an exported chat file cannot be used to restore the API Key.
-- Plugins run inside the current page and may read the API Key and chat content saved in the browser; install only plugins from sources you trust, and uninstall a plugin and change your API Key if you notice anything unusual. See the security notes in the [plugin user guide](plugins.md) for details.
+- Plugins run inside the current page and may read the API Key and chat content saved in the browser; install only plugins from sources you trust, and uninstall a plugin and change your API Key if you notice anything unusual. See the security notes in the [plugin user guide](plugins.en-US.md) for details.
 - Do not share your API Key with others or write it into public content.
 
 ## How to continue when getting or entering the key fails
@@ -58,4 +58,4 @@ Settings → Data provides export and import for user preferences, separate from
 
 ## Next steps
 
-After the key is entered and verified, return to the chat and send a message to start chatting. To install or manage plugins, see the [plugin user guide](plugins.md).
+After the key is entered and verified, return to the chat and send a message to start chatting. To install or manage plugins, see the [plugin user guide](plugins.en-US.md).
