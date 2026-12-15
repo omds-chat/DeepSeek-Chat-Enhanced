@@ -35,6 +35,8 @@ We follow some of the design philosophy and repository conventions of [DeepSeekR
 
 Click [try it online](https://omds-chat.github.io/chat/) to use it, or download the archive from [Releases](https://github.com/omds-chat/DeepSeek-Chat-Enhanced/releases), extract it, and double-click `index.html` to use it locally without installation or a build.
 
+For first-time setup, API key acquisition, entry and billing notes, and user preference export and import in Settings → Data, see the [first-use guide](docs/user/guide/first-use.en-US.md).
+
 Note that we only provide the creation, display, and distribution of **static web pages (no agent capabilities)** and a few necessary plugins (the same-origin plugins above). We **do not provide any** paid services or backend services. In addition, we also list some external plugins made by community developers; introducing those plugins is at the user's **own judgment and risk**, so make sure you only introduce plugins you **trust**.
 
 > [!WARNING]

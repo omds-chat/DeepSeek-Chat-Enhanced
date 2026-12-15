@@ -35,6 +35,8 @@ DeepSeek 官方开源的仓库 [Chat-Demo](https://github.com/deepseek-ai/chat-d
 
 点击 [在线体验](https://omds-chat.github.io/chat/) 即可使用,也可以前往 [Releases](https://github.com/omds-chat/DeepSeek-Chat-Enhanced/releases) 下载压缩包,解压后双击 `index.html` 在本地使用,无需安装或构建。
 
+第一次使用时的 API Key 获取、填写与费用说明,以及「设置 → 数据管理」中的用户偏好导出与导入规则,见 [首次使用指南](docs/user/guide/first-use.md)([English](docs/user/guide/first-use.en-US.md))。
+
 注意,我们只提供 **静态网页(无Agent能力)** 和部分必要插件(上述同源插件)的制作、展示与分发,**不提供任何** 付费服务、后端服务。另外,我们还会收录一些由社区开发者制作的外源插件,该部分插件的引入由用户 **自行判断并承担** 安全风险,请确保只引入你 **信任安全** 的插件。
 
 > [!WARNING]

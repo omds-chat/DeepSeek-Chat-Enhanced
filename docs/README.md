@@ -9,6 +9,8 @@
 | 文档 | 职责一句话 | 主要内容 | 什么时候需要读 | 主要读者 |
 |:---:|:---:|:---:|:---:|:---:|
 | [用户指南索引](user/guide/index.md) | 用户指南的分层入口 | 用户文档的目录与各篇一句话说明 | 想确认普通用户有哪些说明可看时 | 产品用户 |
+| [首次使用指南](user/guide/first-use.md) | 普通用户首次配置 DeepSeek API Key 与用户偏好迁移的说明 | 开始前准备、获取 API Key、费用说明、首次填写与更换、保存位置与安全、获取或填写失败时如何继续、导出与导入用户偏好 | 第一次打开页面,需要填写 DeepSeek API Key、处理 API Key 相关失败或导出导入用户偏好时 | 产品用户 |
+| [首次使用指南(English)](user/guide/first-use.en-US.md) | 首次使用指南的英文版 | 与中文版同构的英文说明与链接 | 面向英文读者时;内容冲突以中文版为准 | 英文读者 |
 | [插件使用指南](user/guide/plugins.md) | 普通用户安装与管理插件的操作说明 | 插件能力与不可为边界、插件面板位置与区域划分、从地址安装、从本地安装、签名状态含义、启用停用与卸载、内置与外部插件的区别、允许局域网 http 供应端点、安全提示、卸载后的本地数据 | 在界面里安装、更新、停用或卸载插件时 | 产品用户 |
 | [开发文档索引](user/develop/index.md) | 插件开发文档的分层入口 | `develop/` 目录树、`basic/` 与 `framework/` 各篇一句话说明、推荐阅读顺序 | 第一次进入插件开发文档时 | 插件开发者、维护者 |
 | [dsc 插件开发规范](user/develop/basic/plugin-develop-spec.md) | 指向模板仓库的占位与关联文档,不承载规范正文 | 模板仓库开发规范与运行时规范的链接、正文迁移说明、本仓库专有签名体系的指针 | 查清单字段、校验顺序、版本与依赖、运行时 meta、作者签名或分发要求时,先由此跳到模板仓库 | 插件开发者 |
@@ -38,7 +40,7 @@
 
 | 层 | 包含文档 | 主要读者 | 与规范正文的关系 |
 |:---:|:---:|:---:|:---:|
-| 用户使用指南 | `user/guide/index.md`、`user/guide/plugins.md` | 产品用户 | 只描述界面上的可见行为,不引规范条文 |
+| 用户使用指南 | `user/guide/index.md`、`user/guide/first-use.md`、`user/guide/first-use.en-US.md`、`user/guide/plugins.md` | 产品用户 | 只描述界面上的可见行为,不引规范条文 |
 | 插件开发者文档 | `user/develop/index.md`、`user/develop/basic/` 五篇、`user/develop/framework/build-a-plugin.md` | 插件开发者、合集维护者 | 契约条文以模板仓库 `dsc-plugin-template` 的 specs 为准;本仓库只承担指针,以及签名、验签、版本继承、安装持久化这些 dsce 专有机制的说明 |
 | 维护者设计文档 | `design/core-engine-contract.md`、`design/plugin-install-and-storage.md`、`design/trust-and-signature.md`、`design/release-pipeline.md`、`design/side-branches.md`,以及 `intro/dsc-architecture.md`、`intro/dsc-diff-dsh.md` | 维护者 | 记录已成立的契约现状、理由与未定稿方向,不定义对外条文,也不构成承诺 |
 | 指向模板仓库的占位文档 | `user/develop/basic/plugin-develop-spec.md`,以及 `plugin-product-spec.md` 的前半部分 | 插件开发者 | 只保留指针、迁移说明与「已迁往模板」对照,正文在模板仓库 |

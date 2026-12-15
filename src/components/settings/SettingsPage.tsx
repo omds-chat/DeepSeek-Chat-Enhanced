@@ -22,6 +22,7 @@ import { useIsMobile } from '../../app/viewport.js'
 import { useChatStore } from '../../services/chat/store.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
 import {
+  applyPreferences,
   isChineseBrowser,
   setAllowLanHttp,
   setLocale,
@@ -31,6 +32,16 @@ import {
   useSettings,
   type ThemePreference,
 } from '../../services/settings.js'
+import {
+  PREFERENCES_FILE_NAME,
+  changedPreferenceFields,
+  collectPreferences,
+  parsePreferencesFile,
+  serializePreferences,
+  type PreferenceField,
+  type PreferencesParseError,
+  type PreferencesSnapshot,
+} from '../../services/preferences.js'
 import { useTranslate, type TranslationKey, type TranslationMessage } from '../../i18n/index.js'
 import {
   clearAllPluginData,
@@ -148,6 +159,8 @@ export const SettingsPage = ({ siderCollapsed }: { siderCollapsed: boolean }) =>
               <ApiKeyField editor={apiKeyEditor} />
               <ImportHistory historyImport={historyImport} disabled={historyBusy} />
               <ExportHistory disabled={historyBusy} />
+              <PreferencesExport disabled={historyBusy} />
+              <PreferencesImport disabled={historyBusy} />
               <DeleteAllSessions historyDelete={historyDelete} disabled={historyBusy} />
               <PluginDataSection />
               {isMobile ? <ApiKeyConfirm editor={apiKeyEditor} /> : null}
@@ -818,6 +831,229 @@ const ExportHistory = ({ disabled }: { disabled: boolean }) => {
           <IconDownloadOutline16 />
           {t('exportAllDownload')}
         </Button>
+      }
+    />
+  )
+}
+
+/** 偏好里的原始字段到现有设置标签的映射，用于导入前预览会变化的偏好名称 */
+const PREFERENCE_FIELD_LABELS: Record<PreferenceField, TranslationKey> = {
+  themePreference: 'avatarMenuSettingsDialogThemeItemLabel',
+  locale: 'settingsLocalePreference',
+  location: 'settingsLocation',
+  ttsVoice: 'settingsTtsVoice',
+  thinking: 'thinkingSwitch',
+  search: 'search',
+  allowLanHttp: 'settingsSourceLanHttp',
+}
+
+const preferenceErrorKey = (error: PreferencesParseError): TranslationKey => {
+  switch (error.code) {
+    case 'invalid-json':
+      return 'preferencesImportErrorJson'
+    case 'invalid-format':
+      return 'preferencesImportErrorFormat'
+    case 'version-too-new':
+    case 'unsupported-version':
+      return 'preferencesImportErrorVersion'
+    default:
+      return 'preferencesImportErrorContent'
+  }
+}
+
+/** 导出当前用户偏好快照；只含白名单字段，不含凭证与其它本地数据 */
+const PreferencesExport = ({ disabled }: { disabled: boolean }) => {
+  const t = useTranslate()
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState<Status>(null)
+
+  const onExport = () => {
+    if (busy) {
+      return
+    }
+    setBusy(true)
+    setStatus(null)
+    try {
+      const text = serializePreferences(collectPreferences(useSettings.getState()))
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = PREFERENCES_FILE_NAME
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch (error) {
+      setStatus({
+        key: 'preferencesExportFailed',
+        params: { message: error instanceof Error ? error.message : String(error) },
+        error: true,
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <SettingCell
+      label={t('preferencesExportLabel')}
+      description={t('preferencesExportDescription')}
+      status={status}
+      action={
+        <Button
+          variant="outlined"
+          size="m"
+          className={styles.cellButton}
+          disabled={disabled || busy}
+          onClick={onExport}
+        >
+          <IconDownloadOutline16 />
+          {t('exportAllDownload')}
+        </Button>
+      }
+    />
+  )
+}
+
+/**
+ * 偏好导入：选文件后先校验，再在原位显示确认态并列出会变化的偏好；
+ * 确认才应用，取消或超过 3 秒未确认则丢弃所选文件，不改变现有设置。
+ */
+const usePreferencesImport = () => {
+  const [pending, setPending] = useState<{
+    preferences: PreferencesSnapshot
+    changes: PreferenceField[]
+  } | null>(null)
+  const [status, setStatus] = useState<Status>(null)
+  const [reading, setReading] = useState(false)
+  const readingRef = useRef(false)
+  const confirmTimer = useRef(0)
+
+  useEffect(() => () => window.clearTimeout(confirmTimer.current), [])
+
+  const choose = async (file: File) => {
+    if (readingRef.current) {
+      return
+    }
+    readingRef.current = true
+    window.clearTimeout(confirmTimer.current)
+    setPending(null)
+    setStatus(null)
+    setReading(true)
+    try {
+      const result = parsePreferencesFile(await file.text())
+      if (!result.ok) {
+        setStatus({ key: preferenceErrorKey(result.error), error: true })
+        return
+      }
+      const changes = changedPreferenceFields(
+        collectPreferences(useSettings.getState()),
+        result.preferences
+      )
+      setPending({ preferences: result.preferences, changes })
+      confirmTimer.current = window.setTimeout(() => setPending(null), CONFIRM_MS)
+    } catch {
+      setStatus({ key: 'preferencesImportFailed', error: true })
+    } finally {
+      readingRef.current = false
+      setReading(false)
+    }
+  }
+
+  const cancel = () => {
+    window.clearTimeout(confirmTimer.current)
+    setPending(null)
+  }
+
+  const confirm = () => {
+    if (!pending) {
+      return
+    }
+    window.clearTimeout(confirmTimer.current)
+    applyPreferences(pending.preferences)
+    setPending(null)
+    setStatus({ key: 'preferencesImportSuccess' })
+  }
+
+  return { pending, status, reading, choose, cancel, confirm }
+}
+
+const PreferencesImport = ({ disabled }: { disabled: boolean }) => {
+  const t = useTranslate()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const { pending, status, reading, choose, cancel, confirm } = usePreferencesImport()
+  const changedText =
+    pending === null
+      ? ''
+      : pending.changes
+          .map((field) => t(PREFERENCE_FIELD_LABELS[field]))
+          .join(t('preferencesListSeparator'))
+  const description =
+    pending === null
+      ? t('preferencesImportDescription')
+      : pending.changes.length === 0
+        ? t('preferencesImportNoChanges')
+        : t('preferencesImportConfirmDescription', { fields: changedText })
+
+  return (
+    <SettingCell
+      className={reading ? styles.importing : undefined}
+      label={t('preferencesImportLabel')}
+      description={description}
+      status={status}
+      action={
+        <>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) {
+                void choose(file)
+              }
+            }}
+          />
+          {pending !== null ? (
+            <>
+              <Button
+                variant="outlined"
+                size="m"
+                className={styles.cellButton}
+                onClick={cancel}
+              >
+                {t('cancel')}
+              </Button>
+              <Button
+                variant="dangerOutlined"
+                size="m"
+                className={styles.cellButton}
+                onClick={confirm}
+              >
+                {t('preferencesImportConfirm')}
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="outlined"
+              size="m"
+              className={clsx(styles.cellButton, styles.uploadButton)}
+              aria-busy={reading}
+              aria-label={reading ? t('preferencesImportLabel') : undefined}
+              disabled={disabled || reading}
+              onClick={() => inputRef.current?.click()}
+            >
+              {reading ? (
+                <IconLoadingOutline16 />
+              ) : (
+                <>
+                  <IconUploadOutline14 />
+                  {t('preferencesImportAction')}
+                </>
+              )}
+            </Button>
+          )}
+        </>
       }
     />
   )

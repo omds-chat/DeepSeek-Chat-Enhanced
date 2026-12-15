@@ -21,7 +21,7 @@ const ApiKeyDialog = () => {
   const editor = useApiKeyEditor(closeSettings)
   return (
     <Modal
-      title={t('settings')}
+      title={t('apiKeyDialogTitle')}
       closable
       className={styles.dialog}
       mainClassName={styles.dialogMain}

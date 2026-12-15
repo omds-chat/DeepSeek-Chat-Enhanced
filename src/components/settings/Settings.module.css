@@ -383,6 +383,11 @@
   padding-bottom: 4px;
 }
 
+.apiKey a {
+  color: var(--dsw-alias-brand-text);
+  text-decoration: underline;
+}
+
 .apiKeySaved,
 .apiKeyInput {
   display: flex;

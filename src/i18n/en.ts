@@ -107,13 +107,22 @@ export const en = {
   avatarMenuSettingsDialogThemeSelectLightOption: 'Light',
   avatarMenuSettingsDialogThemeSelectDarkOption: 'Dark',
   avatarMenuSettingsDialogThemeSelectSystemOption: 'System',
-  apiKeyStart: 'Enter an API Key to get started',
+  apiKeyDialogTitle: 'Enter your DeepSeek API Key',
+  apiKeyStart: 'DeepSeek API Key',
   apiKeyEdit: 'Edit API Key',
-  apiKeyPlaceholder: 'Enter API Key',
+  apiKeyPlaceholder: 'Enter your DeepSeek API Key',
+  apiKeyDeepSeekHint:
+    'This version generates replies through the DeepSeek API service and needs your own DeepSeek API Key.',
+  apiKeyGetLink: 'Get one on the DeepSeek platform',
+  apiKeyCostHint:
+    'Usage consumes your DeepSeek account balance or quota; fees follow DeepSeek pricing and do not go through omds-chat. The API key is kept only in this browser. If you cannot get one now, close this window and try again later in Settings → Data. You cannot send messages without an API key.',
   apiKeyVerifying: 'Verifying...',
   confirm: 'Confirm',
-  apiKeyInvalid: 'Invalid API Key. Please check it and try again.',
-  apiKeyVerificationFailed: 'Verification failed: {message}',
+  apiKeyInvalid:
+    'Invalid API Key. Check that you copied the whole key, or create a new one on the DeepSeek platform and try again.',
+  apiKeyNetworkError: 'Network request failed. Check your network connection and try again.',
+  apiKeyVerificationFailed:
+    'Verification failed: {message}. Try again later, or check the API key and account status on the DeepSeek platform.',
   historyImport: 'Import chat history',
   historyImportConfirm: 'Import',
   historyImportConfirmDescription:
@@ -129,6 +138,26 @@ export const en = {
   historyExportDescription:
     'Includes all chat history and locally stored images. Other attachments retain file details only. Your API Key is not included.',
   exportAllDownload: 'Download',
+  preferencesExportLabel: 'Export user preferences',
+  preferencesExportDescription:
+    'Exports theme, interface language, location, read-aloud voice, DeepThink, Smart search, and the LAN http provider endpoint switch. The API Key, chat history, plugins or their data, asset packages, provider endpoint settings, and other interface state are not included.',
+  preferencesExportFailed: 'Export failed: {message}',
+  preferencesImportLabel: 'Import user preferences',
+  preferencesImportDescription:
+    'Choose a user preferences JSON file exported by this app to restore settings. The file is validated first; only after you confirm does it overwrite theme, interface language, location, read-aloud voice, DeepThink, Smart search, and the LAN http provider endpoint switch. The API Key, chat history, plugins or their data, asset packages, provider endpoint settings, and other interface state are not included.',
+  preferencesImportAction: 'Choose file',
+  preferencesImportConfirm: 'Import',
+  preferencesImportConfirmDescription:
+    'Importing will overwrite these preferences: {fields}. The API Key, chat history, plugins or their data, asset packages, provider endpoint settings, and other interface state are not included.',
+  preferencesImportNoChanges: 'The preferences in this file match your current settings, so importing will not change anything.',
+  preferencesImportSuccess: 'User preferences imported',
+  preferencesImportFailed: 'Import failed. Check the file and try again.',
+  preferencesImportErrorJson: 'The file is not valid JSON.',
+  preferencesImportErrorFormat: 'This is not a user preferences export file.',
+  preferencesImportErrorVersion:
+    'This preferences file version is not supported, or the file was exported by a newer version.',
+  preferencesImportErrorContent: 'The preferences content is invalid; the file was not applied.',
+  preferencesListSeparator: ', ',
   deleteAllSessions: 'Delete all chats',
   deleteAllSessionsModalTitle: 'Once deleted, all chats will be cleared and cannot be recovered.',
   historyDeleted: 'Successfully deleted.',

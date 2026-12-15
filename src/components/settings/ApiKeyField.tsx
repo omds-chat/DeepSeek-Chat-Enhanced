@@ -7,6 +7,9 @@ import { useApiKeyForm } from './useApiKeyForm.js'
 import { useTranslate } from '../../i18n/index.js'
 import styles from './Settings.module.css'
 
+/** DeepSeek 开放平台的 API Key 创建入口 */
+const API_KEY_PAGE_URL = 'https://platform.deepseek.com/api_keys'
+
 /**
  * API Key 的编辑状态：输入框与移动端底部的「确定」按钮共用。
  * onSaved 交给宿主收尾：首启弹窗用它自行关闭，设置页不传。
@@ -33,6 +36,13 @@ export const ApiKeyField = ({ editor }: { editor: ApiKeyEditor }) => {
     <div className={styles.cell}>
       <div className={styles.apiKey}>
         <div className={styles.label}>{t('apiKeyStart')}</div>
+        <div className={styles.description}>
+          {t('apiKeyDeepSeekHint')}{' '}
+          <a href={API_KEY_PAGE_URL} target="_blank" rel="noreferrer">
+            {t('apiKeyGetLink')}
+          </a>
+        </div>
+        <div className={styles.description}>{t('apiKeyCostHint')}</div>
         {apiKey && !editing ? (
           <div className={styles.apiKeySaved}>
             <span className={styles.apiKeyMask}>{'*'.repeat(apiKey.length)}</span>

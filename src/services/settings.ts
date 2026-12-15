@@ -3,6 +3,7 @@ import { APP_NAME } from '../brand.js'
 import type { HttpEndpointPolicy } from '../utils/url.js'
 import type { TtsVoice } from './api/speech.js'
 import { normalizeLocation, type UserLocation } from './location.js'
+import type { PreferencesSnapshot } from './preferences.js'
 
 export type Locale = 'zh-CN' | 'en-US'
 
@@ -70,17 +71,21 @@ const initialLocale = (): Locale => {
   return isChineseBrowser() ? 'zh-CN' : 'en-US'
 }
 
+/** 位置偏好按浏览器语言收敛：中文浏览器保留 CN 省市，其它浏览器只保留地区 */
+const locationForBrowser = (location: UserLocation | null): UserLocation | null => {
+  if (location === null) {
+    return null
+  }
+  return isChineseBrowser()
+    ? location.region === 'CN' && location.province
+      ? location
+      : null
+    : { region: location.region }
+}
+
 const initialLocation = (): UserLocation | null => {
   try {
-    const location = normalizeLocation(JSON.parse(read(KEYS.location) ?? 'null'))
-    if (!location) {
-      return null
-    }
-    return isChineseBrowser()
-      ? location.region === 'CN' && location.province
-        ? location
-        : null
-      : { region: location.region }
+    return locationForBrowser(normalizeLocation(JSON.parse(read(KEYS.location) ?? 'null')))
   } catch {
     return null
   }
@@ -159,4 +164,18 @@ export const sourceEndpointPolicy = (): HttpEndpointPolicy => ({
 export const setSiderCollapsed = (siderCollapsed: boolean) => {
   write(KEYS.siderCollapsed, String(siderCollapsed))
   useSettings.setState({ siderCollapsed })
+}
+
+/**
+ * 应用一份已校验的用户偏好；只覆盖白名单内的七项设置，不触碰 API Key、
+ * 侧边栏状态、聊天、插件或供应端点配置。位置信息沿用加载时同一套浏览器语言规则。
+ */
+export const applyPreferences = (preferences: PreferencesSnapshot): void => {
+  setLocale(preferences.locale)
+  setThemePreference(preferences.themePreference)
+  setLocation(locationForBrowser(preferences.location))
+  setTtsVoice(preferences.ttsVoice)
+  setThinking(preferences.thinking)
+  setSearch(preferences.search)
+  setAllowLanHttp(preferences.allowLanHttp)
 }
