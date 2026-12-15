@@ -22,24 +22,25 @@ Plugins cannot directly change the page layout or add buttons; any visible notic
 
 ## Where to open the plugin panel
 
-- The "Plugins" button at the bottom of the sidebar.
-- When the sidebar is collapsed, the entry is the plugin icon in the top-left button group.
+- In the expanded sidebar, the "Plugins" entry is in the navigation area above the conversation list.
+- When the sidebar is collapsed, the entry is the plugin icon in the top-left button group, with the hover tooltip "Plugins".
 
-The plugin page replaces the conversation view in the main area. Click the "Plugins" button again, click any conversation, or click "New chat" to return to the conversation. The plugin page consists of a title, segmented tabs, and a bottom install bar:
+The plugin page replaces the conversation view in the main area. Click any conversation or click "New chat" to return to the conversation; clicking the "Plugins" entry again does not switch back. The plugin page has a header with a "Refresh" button and an "Add plugin" menu on the right, followed by two segmented tabs, "Installed" and "Plugin market", and the list below. There is no separate bottom install bar.
 
-| Area | Content |
+| Entry | Content |
 |:---:|:---:|
-| Installed | Plugin name, version, state, source, and actions |
+| Installed | Plugin name, version, enable switch, source verdict, status tags, and the "More" menu |
 | Plugin market | The plugin list read from the plugin index; you can refresh the index and install directly |
-| Install from URL | The URL input box and the "Install" button at the bottom of the "Installed" tab |
-| Install from local file | The "Install from local file" button next to the URL input box; choose an offline package and install it |
+| Add plugin → Install from URL | Header menu item; selecting it expands the URL install panel above the list, with the "Plugin artifact URL" input box and the "Install" and "Cancel" buttons |
+| Add plugin → Install from local file | Header menu item; selecting it opens the offline package file picker directly, and after you choose a file the "Install plugin from file" dialog opens |
 
 ## How to install a plugin from a URL
 
 1. Open the plugin panel.
-2. Paste the plugin artifact URL into the "Install from URL" input box. The URL must start with `https://`; loopback addresses may use `http://localhost`, `http://127.0.0.1`, or `http://[::1]`. All other schemes and hosts are rejected, and a notice below the input box says the URL is invalid.
-3. Click "Install". On success, the app shows "Plugin installed", and the plugin is enabled automatically.
-4. In "Installed", confirm that the state is "Running".
+2. Open the "Add plugin" menu in the header and choose "Install from URL"; the URL install panel expands above the list.
+3. Paste the plugin artifact URL into the "Plugin artifact URL" input box. The URL must start with `https://`; loopback addresses may use `http://localhost`, `http://127.0.0.1`, or `http://[::1]`. All other schemes and hosts are rejected, and a notice below the input box says the URL is invalid.
+4. Click "Install". On success, the app shows "Plugin installed", and the plugin is enabled automatically.
+5. In "Installed", confirm that the plugin's enable switch is on.
 
 The plugin information needed for installation comes from the manifest bundled with the artifact; you do not need to fill it in separately.
 
@@ -60,8 +61,8 @@ Installation records are kept locally in the browser and restored automatically 
 ## How to install a plugin from a local file
 
 1. Open the plugin panel.
-2. Click "Install from local file" and choose an offline package file. The file picker accepts one file at a time and only `.zip` and `.tgz`.
-3. In the confirmation dialog that appears, check the plugin name, version, author, license, signature state, and whether it is already installed.
+2. Open the "Add plugin" menu in the header and choose "Install from local file", then choose an offline package file. The file picker accepts one file at a time and only `.zip` and `.tgz`.
+3. In the "Install plugin from file" dialog that appears, check the file, plugin name, version, author, license, signature state, and whether it is already installed.
 4. Click "Confirm install". On success, the app shows "Plugin installed", and the plugin is enabled automatically.
 
 Offline packages come in two formats:
@@ -86,45 +87,50 @@ Before installation, the following checks run in order. If any check fails, the 
 Signatures and risks:
 
 - When the package includes signature material, the plugin code is verified before installation and every time the page is opened. If verification fails, you are notified, but installation and startup are not blocked; decide for yourself whether to keep using the plugin.
-- A package without signature material can still be installed, but the confirmation dialog shows "No signature provided", and the plugin is shown as "Unverified" in "Installed". For an unverified plugin, you cannot confirm whether its code has been modified.
+- A package without signature material can still be installed, but the "Signature" row in the "Install plugin from file" dialog shows "No signature provided" and reminds you to install only offline packages from sources you trust. After installation, the "Installed" card does not show a separate signature state; the source verdict for a local offline package is "Installed locally". Without a signature, you cannot confirm whether the plugin's code has been modified.
 - Offline packages do not go through the plugin market and have no source trust verification. Install only offline packages that you packaged yourself or obtained from a trusted author.
 - If a plugin with the same id is already installed, it is not overwritten; uninstall it in "Installed" first.
 - Uninstalling does not delete the plugin's local data; reinstalling a plugin with the same id can still read the data written previously.
 
 ## Plugin signature states
 
-The plugin code signature is verified before installation and every time the page is opened. There are three possible results:
+The plugin code signature is verified before installation and every time the page is opened. There are three possible results; the table below shows the text in the "Signature" row of the "Install plugin from file" dialog:
 
-| Result | Display in the UI |
+| Result | What the dialog shows |
 |:---:|:---:|
 | Passed | "Signed and verified" |
-| No signature provided | "No signature provided"; you are asked to judge for yourself |
-| Verification failed | "Signature check failed", with a notice; the plugin is still installed and started |
+| No signature provided | "No signature provided", with a notice that the code cannot be checked after installation and that you should install only offline packages from sources you trust |
+| Verification failed | "Signature check failed", with a notice to decide for yourself whether to continue; the plugin can still be installed and started |
+
+The cards in the "Installed" list do not show a separate signature state; for a local offline package the source verdict is "Installed locally", and local packages do not take part in source verification.
 
 A signature can only prove that a file matches what the signer signed at signing time; it cannot prove that the signer is trustworthy. To check whether a source is trustworthy, see the "Trusted", "Untrusted", and "Not listed" labels in "Plugin market". For the signature system and verification flow, see [Trust chain and PKI signatures](../develop/basic/trust-chain.md).
 
-The source verdict and the signature state are independent of each other. The source verdict is likewise shown below the plugin name and is given in four tiers, with a short one-sentence reason following the verdict (when the text wraps to the next line on a narrow screen, the verdict still comes first). When both the certificate chain and signature verification pass, the verdict is "Source confirmed"; when the source is not registered in the official list, a neutral "Not registered in the official list" note is added. When verification was performed and did not pass, the verdict is "Source verification failed", with the reasons "the certificate chain did not verify", "the certificate has been revoked", or "the signature does not match the artifact". When there is no verifiable signature material or the source is entirely unknown, the verdict is "Source unconfirmed", with the reason "no verifiable signature material"; when the trust list registers a certificate but the file is missing, the reason is instead "the source certificate is missing". Local offline packages are "Installed locally" and do not take part in source verification. The details page shows the same verdict and reason line.
+The source verdict and the signature state are independent of each other. The source verdict is shown below the plugin name and is given in four tiers, with a short one-sentence reason following the verdict (when the text wraps to the next line on a narrow screen, the verdict still comes first). When both the certificate chain and signature verification pass, the verdict is "Source confirmed"; when the source is not registered in the official list, a neutral "Not registered in the official list" note is added. When verification was performed and did not pass, the verdict is "Source verification failed", with the reasons "the certificate chain did not verify", "the certificate has been revoked", or "the signature does not match the artifact". When there is no verifiable signature material or the source is entirely unknown, the verdict is "Source unconfirmed", with the reason "no verifiable signature material"; when the trust list registers a certificate but the file is missing, the reason is instead "the source certificate is missing". Local offline packages are "Installed locally" and do not take part in source verification. The details page shows the same verdict and reason line.
 
 ## How to enable, disable, and uninstall
 
-The action column in the "Installed" list always has three buttons, plus "Update available" and "Reinstall", which appear depending on the situation:
+Each plugin card in the "Installed" list has an enable switch and a "More" menu (the ellipsis button) on its right. Switching it on enables the plugin: enabling runs the plugin's startup logic again. Switching it off disables the plugin: disabling immediately revokes the plugin's capabilities and event subscriptions. When dependencies are not satisfied, the enable switch is greyed out and hovering explains which id is missing; disabling is rejected while any enabled plugin still depends on it.
 
-| Button | Effect |
+The "More" menu offers the following actions depending on the situation:
+
+| Menu item | Effect |
 |:---:|:---:|
-| Enable / Disable | Disabling immediately revokes the plugin's capabilities and event subscriptions; enabling runs the plugin's startup logic again. When dependencies are not satisfied, the Enable button is greyed out and hovering explains which id is missing; disabling is rejected while any enabled plugin still depends on it |
+| Details | Opens the plugin's details page, showing the source verdict and configurable options |
 | Logs | Shows the most recent logs written by the plugin, up to 100 entries, and the time they were read |
-| Uninstall | Removes the plugin after a second confirmation; rejected while any enabled plugin depends on it, in which case you must disable the dependents first |
-| Update available | Appears when a newer version is available on the source; after a second confirmation, the old record is uninstalled first and then the new version is installed |
-| Reinstall | Appears when an installation record from before an upgrade lacks the new verification fields; after a second confirmation, the same version recorded is reinstalled, and the plugin's local data is kept |
+| Check for updates | Checks the source for updates and reports "Update available" or "Up to date"; when a newer version is available, "Update available" is added to the menu |
+| Update available | Appears when a newer version is available on the source. Selecting it replaces the right end of the card with "Confirm update" and "Cancel"; click "Confirm update" within 3 seconds to proceed. The old record is uninstalled first and then the new version is installed; the plugin's local data is kept |
+| Reinstall | Appears when an installation record from before an upgrade lacks the new verification fields. Selecting it replaces the right end of the card with "Confirm reinstall" and "Cancel"; click "Confirm reinstall" within 3 seconds to proceed. The current record is uninstalled first and then the same version is reinstalled; the plugin's local data is kept |
+| Uninstall | Not offered for built-in plugins. Selecting it replaces the right end of the card with the red "Uninstall" and "Cancel" buttons; click "Uninstall" again within 3 seconds to proceed. It is rejected while any enabled plugin depends on it, in which case you must disable the dependents first |
 
-Installation records from before an upgrade do not have the new verification fields. For such plugins, next to the source verdict the app shows "This plugin was installed by an older version; reinstall it to get full source confirmation", and the action column also offers "Reinstall".
+If no confirmation is made within 3 seconds, the enable switch and the "More" menu return. Installation records from before an upgrade do not have the new verification fields. For such plugins, next to the source verdict the app shows "This plugin was installed by an older version; reinstall it to get full source confirmation", and the "More" menu also offers "Reinstall".
 
-Meanings of the values in the state column:
+The enable switch and status tags show the state of a plugin:
 
-| State | Meaning |
+| Indicator | Meaning |
 |:---:|:---:|
-| Running | Enabled and activated successfully |
-| Disabled | Disabled; capabilities and event subscriptions have been revoked |
+| Enable switch on | Enabled and activated successfully |
+| Enable switch off | Disabled; capabilities and event subscriptions have been revoked |
 | Failed to start | Threw an error or timed out while being enabled; check the logs to diagnose |
 | Not started | Registered but not activated |
 
@@ -134,7 +140,7 @@ A plugin can declare dependencies on other plugins in its manifest. Dependencies
 
 | Badge | Meaning | Effect |
 |:---:|:---:|:---:|
-| Missing dependency | A plugin it depends on is not installed or not enabled | The Enable button is greyed out and hovering explains which id is missing; enabling has no effect in this case and the plugin stays disabled |
+| Missing dependency | A plugin it depends on is not installed or not enabled | The enable switch is greyed out and hovering explains which id is missing; enabling has no effect in this case and the plugin stays disabled |
 | Blocked by dependents | An enabled plugin depends on it | Both disabling and uninstalling are rejected; disable the dependents first |
 
 When a dependency is disabled, uninstalled, or fails to start at runtime, plugins that depend on it are automatically disabled with a notice, and the reason is likewise shown below the plugin name. As a result, there is no state in which a plugin is running while a dependency is unavailable.
@@ -143,9 +149,9 @@ When a dependency is disabled, uninstalled, or fails to start at runtime, plugin
 
 | Item | Built-in plugins | External plugins |
 |:---:|:---:|:---:|
-| Source column | Built-in | External; those installed from a local file show "Local" |
+| Source shown as | Built-in | External; those installed from a local file show "Local" |
 | Installation | Loaded with the app | Install from URL, from the plugin market, or from a local file |
-| Uninstall | Cannot be uninstalled; the button is disabled and notes that built-in plugins are loaded by the host | Can be uninstalled |
+| Uninstall | Cannot be uninstalled; the card shows "Built-in plugins are loaded by the host and cannot be uninstalled", and the "More" menu has no "Uninstall" item | Can be uninstalled |
 | Read external web pages | Yes, only over https and without cookies | Cannot read web pages; can only read remote assets from a URL |
 | Default state | Enabled by default on first appearance | Enabled immediately after installation; afterwards restored according to your choice |
 
@@ -173,7 +179,7 @@ Browsers may block mixed content: when the page is https, requests to LAN http a
 - The plugin market lists community works; being listed does not mean a security review has passed.
 - Plugins installed from a local file do not go through the market or source verification. A signature only proves that the plugin code in the package matches what the signer signed; it does not prove that the signer is trustworthy.
 - If you notice unusual behavior, uninstall the plugin immediately and change your API Key; conversation content that has already leaked cannot be taken back.
-- Before uninstalling, you can click "Logs" first to confirm what the plugin actually does.
+- Before uninstalling, you can open "Logs" from the "More" menu first to confirm what the plugin actually does.
 
 ## Uninstalling and plugin local data
 
@@ -186,7 +192,7 @@ A plugin's own data is saved locally in the browser, with a total limit of 64KB 
 | Clearing in Settings → Data | Deletes the local data of the specified plugin or of all plugins |
 | Clearing site data or browser storage | Deleted |
 
-The uninstall confirmation box states that local data will not be deleted, and after uninstalling the UI notes that it can be cleared in Settings → Data. When a plugin with the same id is reinstalled, it can still read the data written previously.
+The inline confirmation for uninstalling states "Uninstalling does not delete the local data of the plugin." After uninstalling, if any local data is left, the UI notes that it can be cleared in Settings → Data. When a plugin with the same id is reinstalled, it can still read the data written previously.
 
 ## Further reading
 

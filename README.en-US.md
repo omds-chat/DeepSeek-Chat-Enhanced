@@ -53,14 +53,14 @@ Note that we only provide the creation, display, and distribution of **static we
 
 ## Plugin panel
 
-The plugin panel is where plugins are managed inside the app, and it takes over the main area: click the Plugins button at the bottom of the sidebar to switch to the plugin page, then click that button again, click any conversation, or click New chat to return to the chat; when the sidebar is collapsed, the entry is the plugin icon in the top-left button group.
+The plugin panel is where plugins are managed inside the app, and it takes over the main area: in the expanded sidebar, the Plugins entry sits in the navigation area above the conversation list, and clicking it switches to the plugin page; to return to the chat, click any conversation or New chat (clicking the Plugins entry again does not switch back). When the sidebar is collapsed, the entry is the plugin icon in the top-left button group.
 
 | Tab | Purpose |
 |:---:|:---:|
 | Installed | Lists each plugin's name, version, state, and source, and provides enable, disable, uninstall, and log viewing |
 | Plugin market | Reads the plugin index and lists installable plugins, and can refresh the index or install directly |
 
-The bottom of the Installed tab provides two install entries: Install from URL takes the `https` address of a plugin artifact and reads the manifest from the `manifest` export bundled with the artifact; Install from file takes an offline package and shows its name, version, author, and signature state for confirmation before installing.
+The Add plugin menu in the page header provides two install entries: Install from URL expands the URL install panel above the list and takes the `https` address of a plugin artifact, reading the manifest from the `manifest` export bundled with the artifact; Install from local file takes an offline package and opens the Install plugin from file dialog, which shows its name, version, author, and signature state for confirmation before installing.
 
 Install records and enable states are stored in browser storage and restored the next time the page loads. A plugin from an online source shows Update available when a newer version exists, and can be updated from the panel.
 
