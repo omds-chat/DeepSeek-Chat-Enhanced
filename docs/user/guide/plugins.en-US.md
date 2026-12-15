@@ -32,7 +32,7 @@ The plugin page replaces the conversation view in the main area. Click the "Plug
 | Installed | Plugin name, version, state, source, and actions |
 | Plugin market | The plugin list read from the plugin index; you can refresh the index and install directly |
 | Install from URL | The URL input box and the "Install" button at the bottom of the "Installed" tab |
-| Install from file | The "Install from file" button next to the URL input box; choose an offline package and install it |
+| Install from local file | The "Install from local file" button next to the URL input box; choose an offline package and install it |
 
 ## How to install a plugin from a URL
 
@@ -60,7 +60,7 @@ Installation records are kept locally in the browser and restored automatically 
 ## How to install a plugin from a local file
 
 1. Open the plugin panel.
-2. Click "Install from file" and choose an offline package file. The file picker accepts one file at a time and only `.zip` and `.tgz`.
+2. Click "Install from local file" and choose an offline package file. The file picker accepts one file at a time and only `.zip` and `.tgz`.
 3. In the confirmation dialog that appears, check the plugin name, version, author, license, signature state, and whether it is already installed.
 4. Click "Confirm install". On success, the app shows "Plugin installed", and the plugin is enabled automatically.
 
@@ -97,11 +97,11 @@ The plugin code signature is verified before installation and every time the pag
 
 | Result | Display in the UI |
 |:---:|:---:|
-| Passed | "Verified" |
-| No signature provided | "Unverified"; you are asked to judge for yourself |
-| Verification failed | "Verification failed", with a notice; the plugin is still installed and started |
+| Passed | "Signed and verified" |
+| No signature provided | "No signature provided"; you are asked to judge for yourself |
+| Verification failed | "Signature check failed", with a notice; the plugin is still installed and started |
 
-A signature can only prove that a file matches what the signer signed at signing time; it cannot prove that the signer is trustworthy. To check whether a source is trustworthy, see the "Trusted", "Untrusted", and "Not registered in the official list" labels in "Plugin market". For the signature system and verification flow, see [Trust chain and PKI signatures](../develop/basic/trust-chain.md).
+A signature can only prove that a file matches what the signer signed at signing time; it cannot prove that the signer is trustworthy. To check whether a source is trustworthy, see the "Trusted", "Untrusted", and "Not listed" labels in "Plugin market". For the signature system and verification flow, see [Trust chain and PKI signatures](../develop/basic/trust-chain.md).
 
 The source verdict and the signature state are independent of each other. The source verdict is likewise shown below the plugin name and is given in four tiers, with a short one-sentence reason following the verdict (when the text wraps to the next line on a narrow screen, the verdict still comes first). When both the certificate chain and signature verification pass, the verdict is "Source confirmed"; when the source is not registered in the official list, a neutral "Not registered in the official list" note is added. When verification was performed and did not pass, the verdict is "Source verification failed", with the reasons "the certificate chain did not verify", "the certificate has been revoked", or "the signature does not match the artifact". When there is no verifiable signature material or the source is entirely unknown, the verdict is "Source unconfirmed", with the reason "no verifiable signature material"; when the trust list registers a certificate but the file is missing, the reason is instead "the source certificate is missing". Local offline packages are "Installed locally" and do not take part in source verification. The details page shows the same verdict and reason line.
 
@@ -112,7 +112,7 @@ The action column in the "Installed" list always has three buttons, plus "Update
 | Button | Effect |
 |:---:|:---:|
 | Enable / Disable | Disabling immediately revokes the plugin's capabilities and event subscriptions; enabling runs the plugin's startup logic again. When dependencies are not satisfied, the Enable button is greyed out and hovering explains which id is missing; disabling is rejected while any enabled plugin still depends on it |
-| View logs | Shows the most recent logs written by the plugin, up to 100 entries, and the time they were read |
+| Logs | Shows the most recent logs written by the plugin, up to 100 entries, and the time they were read |
 | Uninstall | Removes the plugin after a second confirmation; rejected while any enabled plugin depends on it, in which case you must disable the dependents first |
 | Update available | Appears when a newer version is available on the source; after a second confirmation, the old record is uninstalled first and then the new version is installed |
 | Reinstall | Appears when an installation record from before an upgrade lacks the new verification fields; after a second confirmation, the same version recorded is reinstalled, and the plugin's local data is kept |
@@ -173,7 +173,7 @@ Browsers may block mixed content: when the page is https, requests to LAN http a
 - The plugin market lists community works; being listed does not mean a security review has passed.
 - Plugins installed from a local file do not go through the market or source verification. A signature only proves that the plugin code in the package matches what the signer signed; it does not prove that the signer is trustworthy.
 - If you notice unusual behavior, uninstall the plugin immediately and change your API Key; conversation content that has already leaked cannot be taken back.
-- Before uninstalling, you can click "View logs" first to confirm what the plugin actually does.
+- Before uninstalling, you can click "Logs" first to confirm what the plugin actually does.
 
 ## Uninstalling and plugin local data
 
