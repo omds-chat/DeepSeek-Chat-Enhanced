@@ -26,7 +26,7 @@ DeepSeek 官方开源的仓库 [Chat-Demo](https://github.com/deepseek-ai/chat-d
 | `dsc-market` | dsc插件市场,读取外源插件索引,为插件面板的「插件市场」提供列表与查询 |
 | 其他同源插件 | 详见 [dsc-inner-plugin 仓库](https://github.com/omds-chat/dsc-inner-plugin) |
 
-其中 `dsc-market` 由插件引擎装载,可在插件面板的「已安装」中看到;`dsc-core` 与 `dsc-plugin-engine` 是宿主侧的基础模块,不进入插件列表。
+其中 `dsc-market` 是宿主能力,由插件引擎装载,为插件面板的「插件市场」提供数据,但不作为普通插件条目显示,也不进入插件列表的任何分组;`dsc-core` 与 `dsc-plugin-engine` 是宿主侧的基础模块,同样不进入插件列表。
 
 我们沿用了 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的部分设计理念和仓库规范,但针对 Chat 场景我们做了一些 **必要的改变**,详见 [DSC与DSH差异文档](docs/intro/dsc-diff-dsh.md)
 

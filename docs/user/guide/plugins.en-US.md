@@ -121,7 +121,7 @@ The "More" menu offers the following actions depending on the situation:
 | Check for updates | Checks the source for updates and reports "Update available" or "Up to date"; when a newer version is available, "Update available" is added to the menu |
 | Update available | Appears when a newer version is available on the source. Selecting it replaces the right end of the card with "Confirm update" and "Cancel"; click "Confirm update" within 3 seconds to proceed. The old record is uninstalled first and then the new version is installed; the plugin's local data is kept |
 | Reinstall | Appears when an installation record from before an upgrade lacks the new verification fields. Selecting it replaces the right end of the card with "Confirm reinstall" and "Cancel"; click "Confirm reinstall" within 3 seconds to proceed. The current record is uninstalled first and then the same version is reinstalled; the plugin's local data is kept |
-| Uninstall | Not offered for built-in plugins. Selecting it replaces the right end of the card with the red "Uninstall" and "Cancel" buttons; click "Uninstall" again within 3 seconds to proceed. It is rejected while any enabled plugin depends on it, in which case you must disable the dependents first |
+| Uninstall | Selecting it replaces the right end of the card with the red "Uninstall" and "Cancel" buttons; click "Uninstall" again within 3 seconds to proceed. It is rejected while any enabled plugin depends on it, in which case you must disable the dependents first |
 
 If no confirmation is made within 3 seconds, the enable switch and the "More" menu return. Installation records from before an upgrade do not have the new verification fields. For such plugins, next to the source verdict the app shows "This plugin was installed by an older version; reinstall it to get full source confirmation", and the "More" menu also offers "Reinstall".
 
@@ -145,19 +145,25 @@ A plugin can declare dependencies on other plugins in its manifest. Dependencies
 
 When a dependency is disabled, uninstalled, or fails to start at runtime, plugins that depend on it are automatically disabled with a notice, and the reason is likewise shown below the plugin name. As a result, there is no state in which a plugin is running while a dependency is unavailable.
 
-## Differences between built-in and external plugins
+## Internal plugins, external plugins, and host capabilities
 
-| Item | Built-in plugins | External plugins |
+The plugin list on the "Installed" tab has two groups:
+
+- "Installed plugins": installed ordinary plugins. Each card shows the plugin name, version, enable switch, source verdict, status tags, and the "More" menu.
+- "Internal plugins": internal plugin entries from the built-in internal source catalog that are not installed yet. Each entry shows its name and plugin id, with its available version when present, and a "Not installed" tag; the off switch on the right has the accessible name "Install". Turning the switch on installs the plugin; after a successful installation it is enabled automatically and moves to "Installed plugins". Internal plugins that are already installed are not listed in this group. If the catalog fails to load, the group shows "The internal plugin catalog did not load", the failure reason, and "Retry".
+
+`dsc-market` is a host capability loaded by the plugin engine and provides data for the "Plugin market" tab; it is not an ordinary plugin entry and appears in neither "Installed plugins" nor "Internal plugins". `dsc-core` and `dsc-plugin-engine` are host-side base modules and are likewise not listed as plugins.
+
+After installation, internal plugins show the source "Same-origin"; like plugins from other online sources, they can be disabled and uninstalled, and their enable state is restored according to your choice.
+
+| Item | Internal plugins | External plugins |
 |:---:|:---:|:---:|
-| Source shown as | Built-in | External; those installed from a local file show "Local" |
-| Installation | Loaded with the app | Install from URL, from the plugin market, or from a local file |
-| Uninstall | Cannot be uninstalled; the card shows "Built-in plugins are loaded by the host and cannot be uninstalled", and the "More" menu has no "Uninstall" item | Can be uninstalled |
-| Read external web pages | Yes, only over https and without cookies | Cannot read web pages; can only read remote assets from a URL |
-| Default state | Enabled by default on first appearance | Enabled immediately after installation; afterwards restored according to your choice |
+| Source shown as | "Same-origin" after installation | "Curated" or "External" after installation; those installed from a local file show "Local" |
+| Installation | Listed in "Internal plugins" while not installed; turning on the switch installs the plugin | Install from URL, from the Plugin market, or from a local file |
+| Uninstall | Available from "More" after installation | Available from "More" |
+| Default state | Shows "Not installed" before installation; enabled automatically after installation, then restored according to your choice | Enabled immediately after installation; afterwards restored according to your choice |
 
-The built-in plugin is `dsc-market`; it reads the plugin index and provides the list for the "Plugin market" tab.
-
-External plugins cannot use engine capabilities to read arbitrary external web pages: only built-in plugins can read web pages through the engine, so that plugins cannot send page data to arbitrary addresses. External plugins have a narrower channel: read remote assets from a URL, only `https`, only GET, no cookies or custom request headers, and with size limits and a timeout. Network requests from built-in plugins are likewise restricted: only `https` requests and no cookies. The plugin code itself still runs in the page and may make network requests on its own; making network requests on its own does not conform to the plugin specification, and compliant plugins obtain data only through the host's network capabilities. For the risks, see "Security notes" below. For specific limits, see the [dsc plugin development specification](../develop/basic/plugin-develop-spec.md).
+External plugins cannot use engine capabilities to read arbitrary external web pages: only the host capability `dsc-market` can read web pages through the engine, so that plugins cannot send page data to arbitrary addresses. External plugins have a narrower channel: read remote assets from a URL, only `https`, only GET, no cookies or custom request headers, and with size limits and a timeout. Network requests from `dsc-market` are likewise restricted: only `https` requests and no cookies. The plugin code itself still runs in the page and may make network requests on its own; making network requests on its own does not conform to the plugin specification, and compliant plugins obtain data only through the host's network capabilities. For the risks, see "Security notes" below. For specific limits, see the [dsc plugin development specification](../develop/basic/plugin-develop-spec.md).
 
 ## Allowing LAN http provider endpoints
 

@@ -26,7 +26,7 @@ This branch adds the following **feature enhancements** to the source repository
 | `dsc-market` | dsc plugin market, reads the external plugin index and feeds the plugin panel's Plugin market tab |
 | Other same-origin plugins | See the [dsc-inner-plugin repository](https://github.com/omds-chat/dsc-inner-plugin) |
 
-Only `dsc-market` is loaded by the plugin engine and appears under Installed in the plugin panel; `dsc-core` and `dsc-plugin-engine` are host-side base modules and are not listed as plugins.
+`dsc-market` is a host capability loaded by the plugin engine. It provides data for the Plugin market tab in the plugin panel but is not shown as an ordinary plugin entry and does not appear in any plugin list group; `dsc-core` and `dsc-plugin-engine` are host-side base modules and are likewise not listed as plugins.
 
 We follow some of the design philosophy and repository conventions of [DeepSeekRuntime](https://github.com/deepseek-ai/deepseek-harness), but made some **necessary changes** for the chat scenario. See the [DSC vs DSH differences](docs/intro/dsc-diff-dsh.md).
 
