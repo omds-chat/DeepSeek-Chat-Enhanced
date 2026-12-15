@@ -24,7 +24,7 @@ This branch adds the following **feature enhancements** to the source repository
 | `dsc-core` | dsc core, runs the basic services of Chat-Demo |
 | `dsc-plugin-engine` | dsc plugin engine, the middle layer that implements the plugin system |
 | `dsc-market` | dsc plugin market, reads the external plugin index and feeds the plugin panel's Plugin market tab |
-| Other same-origin plugins | See [dsc-inner-plugin](https://omds-chat.github.io/dsc-inner-plugin/) |
+| Other same-origin plugins | See the [dsc-inner-plugin repository](https://github.com/omds-chat/dsc-inner-plugin) |
 
 Only `dsc-market` is loaded by the plugin engine and appears under Installed in the plugin panel; `dsc-core` and `dsc-plugin-engine` are host-side base modules and are not listed as plugins.
 
@@ -46,8 +46,8 @@ Note that we only provide the creation, display, and distribution of **static we
 > [!CAUTION]
 > Protect your API key, because it is stored and exposed directly in browser storage.<br>
 > Do not enable any plugin of unknown or untrusted origin, to prevent your API key and conversation content from leaking.<br>
-> Plugins provided by [omds-chat/dsc-inner-plugin](https://omds-chat.github.io/dsc-inner-plugin/) will not attempt to leak your credentials or data.<br>
-> Plugins listed by [awesome-dsc-plugin](https://omds-chat.github.io/awesome-dsc-plugin/) may have review omissions; verify their origin and safety before use.<br>
+> Plugins provided by [omds-chat/dsc-inner-plugin](https://github.com/omds-chat/dsc-inner-plugin) will not attempt to leak your credentials or data.<br>
+> Plugins listed by [awesome-dsc-plugin](https://github.com/omds-chat/awesome-dsc-plugin) may have review omissions; verify their origin and safety before use.<br>
 > If you encounter a malicious plugin, you can [submit an issue](https://github.com/omds-chat/awesome-dsc-plugin/issues/new), [contact awesome-dsc-plugin](mailto:JularDepick@gmail.com?subject=Malicious%20plugin%20report), or even [contact omds-chat directly](mailto:JularDepick@gmail.com?subject=Malicious%20plugin%20report) to report it and request removal. But we cannot recover your losses; remove the malicious plugin promptly and update your API key.
 
 
@@ -69,9 +69,9 @@ For end-user instructions, see the [plugin user guide](docs/user/guide/plugins.m
 
 ## Plugin market
 
-To view the plugin list online, visit [awesome-dsc-plugin](https://omds-chat.github.io/awesome-dsc-plugin/).
+For the plugin collection scope and curation notes, see the [awesome-dsc-plugin repository](https://github.com/omds-chat/awesome-dsc-plugin); the browser-facing online list site is not yet published.
 
-To view the same-origin plugin list online, visit [dsc-inner-plugin](https://omds-chat.github.io/dsc-inner-plugin/).
+Same-origin plugins are collected in the [dsc-inner-plugin repository](https://github.com/omds-chat/dsc-inner-plugin); its Pages address is used only as the plugin market data base URL and has no browser-facing home page.
 
 For plugin submission, see [omds-chat/awesome-dsc-plugin](https://github.com/omds-chat/awesome-dsc-plugin/).
 
