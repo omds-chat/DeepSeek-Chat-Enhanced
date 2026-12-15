@@ -113,7 +113,7 @@ const restoreGlobal = (
   if (original) {
     Object.defineProperty(globalThis, name, original)
   } else {
-    delete (globalThis as Record<string, unknown>)[name]
+    Reflect.deleteProperty(globalThis, name)
   }
 }
 
