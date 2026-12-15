@@ -6,7 +6,13 @@
 
 ## tag 规范与触发对应性
 
-两条工作流同构: 触发方式都是 `release` 的 `published` 事件,或手动 `workflow_dispatch` 传入 `tag`;发布 tag 都取 `release.tag_name` 或手动输入参数。
+两条工作流的触发方式与发布 tag 解析相同: 触发方式都是 `release` 的 `published` 事件,或手动 `workflow_dispatch` 传入 `tag`;发布 tag 都取 `release.tag_name` 或手动输入参数。
+
+### 当前仓库的 Pages 部署门禁
+
+本仓库当前 `github-pages` 环境的保护规则允许从 `main` 分支发起的 `workflow_dispatch` 部署,不允许 `release` 事件以 release tag 的 ref 直接部署。`release.published` 触发时,`GITHUB_REF` 是 `refs/tags/<tag>`: `pages.yml` 的 build job 仍可完成构建与三条归档分支/归档 tag 推送,但 deploy job 可能在进入 runner 步骤前即被环境保护规则拒绝,此时不会执行 `actions/deploy-pages`。附件由独立的 `release-assets.yml` 按 `release.published` 触发,不受 Pages 环境门禁影响。
+
+在 `main` 分支上手动运行 `workflow_dispatch` 时,`GITHUB_REF` 是 `refs/heads/main`;输入的完整 `tag` 只决定构建检出的 tag 与 `RELEASE_TAG`,不改变部署 ref。因此,本仓库当前 Pages 的正确发布路径是: 在 `main` 上手动触发 `workflow_dispatch`,并在 `tag` 输入中填写完整发布 tag。以上是本仓库当前环境设置与工作流的现状,不是 GitHub 平台的通用规则;环境规则变更后应同步更新本节。
 
 | 事项 | 口径 |
 |:---:|:---:|
@@ -19,6 +25,8 @@
 | tag 存在性 | 主工作区检出该 tag,tag 不存在时检出步即失败;pages.yml 另有显式的 tag 存在性与 HEAD 对位校验 |
 
 ## 双态行为矩阵
+
+下表描述进入页面包的内容与归档形态;页面包只有在 deploy job 成功后才成为可见的线上站点,部署边界见下文「build job 的 push 末位」。
 
 | 行为 | 正式发行 | 预发行 | 脚本依据 |
 |:---:|:---:|:---:|:---:|
@@ -81,9 +89,11 @@ dist-history 分支
 | 仅签名不同 | `dist-history` 在重建前暂存旧目录,重建后按排除 `*.sig` 的全量 diff 比较,内容一致时还原旧目录,不产生噪音 commit(ECDSA 每次签名字节随机,签名字节差不是变更);`certs` 与 `trusted-manifest` 内容确定,无此判定,靠 commit 前的 `git diff --cached --quiet` 跳过空变更 |
 | 分支推送 | 按快进前进,远端与本地分叉时推送失败,不强推覆盖分支历史 |
 
-## push 末位
+## build job 的 push 末位
 
-三个 Publish 步只在各自工作树里 commit 并打本地 tag,push 统一放在最后的「Push archive branches」步: 组装与上传全部成功后才依次推 `dist-history`、`certs`、`trusted-manifest` 三条分支与各自的归档 tag;此前任何一步失败,归档分支与远端 tag 零污染。归档 tag 用 `--force` 覆盖,分支按快进前进。
+这里的「push 末位」只指 build job 内的步骤顺序,不是整个 workflow 的最后一步。三个 Publish 步只在各自工作树里 commit 并打本地 tag,push 统一放在 build job 最后的「Push archive branches」步: 组装与上传全部成功后才依次推 `dist-history`、`certs`、`trusted-manifest` 三条分支与各自的归档 tag;在 build job 内,此前任何一步失败,归档分支与远端 tag 零污染。归档 tag 用 `--force` 覆盖,分支按快进前进。
+
+build job 成功时,三条归档分支/归档 tag 与 Pages artifact 都已产生;随后才进入 `needs: build` 的 deploy job。deploy job 被环境规则拒绝或部署失败时,这些归档与 artifact 不会回滚,线上 Pages 仍保持上一次成功部署的内容。站点根与 `latest/` 由成功部署的 artifact 的内容决定;对同一 tag 重跑时,归档按「重跑幂等」收敛,deploy 成功后才更新线上站点。
 
 ## 版本留存裁剪
 

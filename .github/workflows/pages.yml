@@ -2,6 +2,8 @@ name: Deploy GitHub Pages
 
 # 发布与旧版留存的 CI 流程
 # - 触发: release published,或手动指定 tag;不再由 push 到 main 触发,避免日常提交误触发部署
+#   当前仓库 github-pages 环境保护规则允许 main 上的手动 workflow_dispatch 部署,不允许 release tag 直接部署:
+#   release published 仍可完成本 workflow 的 build/归档,但 deploy job 可能在 runner steps 前被拒绝;Pages 发布请在 main 手动 dispatch 并输入完整 tag
 # - 四份检出: 主工作区为 release tag,dist-history / certs / trusted-manifest 三条并行分支各检出到一个工作区
 # - 归档分工(三条并行分支与 main 均无公共祖先):
 #   dist-history     发布产物与历史版本,内容来自主工作区的构建产物目录 ${BUILD_DIR}
@@ -497,8 +499,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/pages
 
-      # 归档推送: 放在流程最末尾,组装与上传全部成功后才推三条分支与归档 tag,
-      # 中途任何一步失败都不会在归档分支留下半套提交或 tag 污染。
+      # 归档推送: 放在 build job 最末尾,组装与上传全部成功后才推三条分支与归档 tag;
+      # 在 build job 内,此前任何一步失败都不会在归档分支留下半套提交或 tag 污染。
+      # deploy job 在其后运行;deploy 被环境规则拒绝或失败不会回滚此处已推送的分支/tag 或已上传的 artifact。
       # 分支推送按快进前进;tag 仅在产生新提交时重建,推送用 --force 覆盖远端旧 tag,
       # 无变更时本地与远端 tag 均保持原样,推送结果为 up-to-date。
       - name: Push archive branches

@@ -30,6 +30,8 @@
 | 站点根 `index.json` | 当前信任清单,来自 `trusted-manifest` 分支根目录 |
 | 站点根 `latest/`、`/<tag>/` | 三条归档分支 `version/` 下的内容释放到包根:归档分支自身保留 `version/` 这一层,页面包不保留,每个版本在站点根下是 `latest/` 或 `/<tag>/` 一个目录,是该版本的完整快照:构建产物(来自 `dist-history`)、`certs/`(来自 `certs` 分支)、`index.json` 与 `README.md`(来自 `trusted-manifest` 分支) |
 
+以上是页面包与归档布局;归档分支与归档 tag 可能在 Pages deploy 之前产生,线上站点以成功部署的 artifact 为准,当前部署门禁与发布路径见[发布流水线的双态行为](release-pipeline.md)的「当前仓库的 Pages 部署门禁」。
+
 站点 `latest/` 指向最近一次正式发行;`/<tag>/` 的结构:
 
 ```text
