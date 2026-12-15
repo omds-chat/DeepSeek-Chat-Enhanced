@@ -69,7 +69,7 @@ For end-user instructions, see the [plugin user guide](docs/user/guide/plugins.e
 
 ## Plugin market
 
-For the plugin collection scope and curation notes, see the [awesome-dsc-plugin repository](https://github.com/omds-chat/awesome-dsc-plugin); the browser-facing online list site is not yet published.
+The browser-facing plugin collection list is now available at the [awesome-dsc-plugin online collection](https://omds-chat.github.io/awesome-dsc-plugin/); for curation notes and inclusion scope, see the [awesome-dsc-plugin repository](https://github.com/omds-chat/awesome-dsc-plugin).
 
 Same-origin plugins are collected in the [dsc-inner-plugin repository](https://github.com/omds-chat/dsc-inner-plugin); its Pages address is used only as the plugin market data base URL and has no browser-facing home page.
 

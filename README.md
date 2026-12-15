@@ -69,7 +69,7 @@ DeepSeek 官方开源的仓库 [Chat-Demo](https://github.com/deepseek-ai/chat-d
 
 ## 插件市场
 
-插件合集收录说明与收录范围见 [awesome-dsc-plugin 仓库](https://github.com/omds-chat/awesome-dsc-plugin);面向浏览器的在线列表站点尚未发布。
+插件合集的在线列表站点已可访问:[awesome-dsc-plugin 在线合集列表](https://omds-chat.github.io/awesome-dsc-plugin/);收录说明与收录范围见 [awesome-dsc-plugin 仓库](https://github.com/omds-chat/awesome-dsc-plugin)。
 
 同源插件由 [dsc-inner-plugin 仓库](https://github.com/omds-chat/dsc-inner-plugin) 收录;该合集的 Pages 地址只作为插件市场取数基址,没有面向浏览器的首页。
 
