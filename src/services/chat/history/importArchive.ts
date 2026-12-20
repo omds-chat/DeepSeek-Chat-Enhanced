@@ -18,6 +18,11 @@ export type ImportProgressCallback = (processed: number, total: number) => void
 
 const fileOwner = (path: string) => /^chat_sessions\/([^/]+)_files\//.exec(path)?.[1]
 
+type ImportDb = Pick<
+  typeof db,
+  'addStagingSessions' | 'saveStagingFiles' | 'updateStagingFileTypes'
+>
+
 /** 从原件字节补充图片 MIME；无法识别时为空字符串，图片身份仍由归档的 is_image 决定。 */
 const imageType = (bytes: Uint8Array): string => {
   const startsWith = (...prefix: number[]) => prefix.every((byte, index) => bytes[index] === byte)
@@ -89,7 +94,8 @@ export const checkArchiveFormat = async (file: File): Promise<void> => {
  */
 export const importArchive = async (
   file: File,
-  onProgress?: ImportProgressCallback
+  onProgress?: ImportProgressCallback,
+  target: ImportDb = db
 ): Promise<void> => {
   if (!(await isZipFile(file))) {
     fail('backupUnrecognized')
@@ -113,7 +119,7 @@ export const importArchive = async (
       return
     }
     await flushImages()
-    await db.addStagingSessions(sessionBatch)
+    await target.addStagingSessions(sessionBatch)
     sessionBatch = []
     sessionBatchBytes = 0
     if (imported.size < totalSessions) {
@@ -123,13 +129,13 @@ export const importArchive = async (
 
   const maxImageBatchCount = 16
   const maxImageBatchBytes = 4 * 1024 * 1024
-  let imageBatch: db.StoredFile[] = []
+  let imageBatch: Parameters<ImportDb['saveStagingFiles']>[0] = []
   let imageBatchBytes = 0
   const flushImages = async () => {
     if (!imageBatch.length) {
       return
     }
-    await db.saveStagingFiles(imageBatch)
+    await target.saveStagingFiles(imageBatch)
     imageBatch = []
     imageBatchBytes = 0
   }
@@ -251,7 +257,7 @@ export const importArchive = async (
     }
   }
   if (targetSessions.size > 0) {
-    await db.updateStagingFileTypes(stored, targetSessions)
+    await target.updateStagingFileTypes(stored, targetSessions)
   }
   if (totalSessions > 0) {
     onProgress?.(imported.size, totalSessions)
