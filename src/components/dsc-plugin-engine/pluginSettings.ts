@@ -636,8 +636,8 @@ export type PluginSettingsFacade = {
   set(key: string, value: SettingValue | string): Promise<SettingWriteResult>
   /** 重置一个字段: 删除用户覆盖值, secret 字段同时清除已配置的秘密值 */
   reset(key: string): Promise<SettingWriteResult>
-  /** 重置全部字段 */
-  resetAll(): Promise<void>
+  /** 重置全部字段; 有字段清理失败时返回失败, 已成功重置的字段照常通知 */
+  resetAll(): Promise<SettingWriteResult>
 }
 
 /**
@@ -734,7 +734,10 @@ export const pluginSettingsFacade = (pluginId: string): PluginSettingsFacade => 
           return { ok: false, code: 'invalid-input', detail: 'source credential mapping is not available' }
         }
         const before = (await readSourceCredential(target.sourceId, target.baseUrl, policy)).status === 'ok'
-        await clearSourceCredential(target.sourceId, target.baseUrl, policy)
+        const cleared = await clearSourceCredential(target.sourceId, target.baseUrl, policy)
+        if (!cleared.ok) {
+          return { ok: false, code: 'invalid-input', detail: cleared.reason }
+        }
         if (before) {
           announceSettingsChange(pluginId, [
             { key, kind: 'reset', overridden: false, secretConfigured: false },
@@ -764,12 +767,13 @@ export const pluginSettingsFacade = (pluginId: string): PluginSettingsFacade => 
   },
   /**
    * 重置全部字段: 一次调用只发一条变更, 载荷里带上全部降回默认值的字段。
-   * 中途失败时把已经降回默认值的字段照常通知, 其余字段保持原状。
+   * 映射凭证先按重置前的覆盖值清理; 清理失败时保留其 baseUrl 覆盖以便重试, 不广播该字段的 reset。
+   * 其余字段继续处理, 中途失败时把已经降回默认值的字段照常通知, 并返回失败结果。
    */
   resetAll: async () => {
     const descriptor = settingsDescriptor(pluginId)
     if (!descriptor) {
-      return
+      return { ok: true }
     }
     const overrides = readOverrides(pluginId)
     const policy = sourceEndpointPolicy()
@@ -780,30 +784,50 @@ export const pluginSettingsFacade = (pluginId: string): PluginSettingsFacade => 
         mappedTargets.set(field.key, resolveSourceCredential(pluginId, descriptor, field, overrides, policy))
       }
     }
-    const changes: SettingsFieldChange[] = []
+    const changes = new Map<string, SettingsFieldChange>()
+    const orderedChanges = (): SettingsFieldChange[] =>
+      descriptor.fields.flatMap((field) => {
+        const change = changes.get(field.key)
+        return change ? [change] : []
+      })
+    // 先在覆盖层尚未改动时清理映射凭证, 失败时才能保留当时的 baseUrl 覆盖供下次重试
+    const keptOverrides = new Set<string>()
+    let failure: string | null = null
+    for (const field of descriptor.fields) {
+      if (field.type !== 'secret' || !field.sourceCredential) {
+        continue
+      }
+      const target = mappedTargets.get(field.key) ?? null
+      if (!target) {
+        continue
+      }
+      const before = (await readSourceCredential(target.sourceId, target.baseUrl, policy)).status === 'ok'
+      const cleared = await clearSourceCredential(target.sourceId, target.baseUrl, policy)
+      if (!cleared.ok) {
+        failure ??= cleared.reason
+        if (field.sourceCredential.baseUrlFieldKey !== undefined) {
+          keptOverrides.add(field.sourceCredential.baseUrlFieldKey)
+        }
+        continue
+      }
+      if (before) {
+        changes.set(field.key, {
+          key: field.key,
+          kind: 'reset',
+          overridden: false,
+          secretConfigured: false,
+        })
+      }
+    }
     for (const field of descriptor.fields) {
       if (field.type === 'secret') {
         if (field.sourceCredential) {
-          const target = mappedTargets.get(field.key) ?? null
-          if (!target) {
-            continue
-          }
-          const before = (await readSourceCredential(target.sourceId, target.baseUrl, policy)).status === 'ok'
-          await clearSourceCredential(target.sourceId, target.baseUrl, policy)
-          if (before) {
-            changes.push({
-              key: field.key,
-              kind: 'reset',
-              overridden: false,
-              secretConfigured: false,
-            })
-          }
           continue
         }
         const before = await readPluginSecretConfigured(pluginId, field.key)
         await clearPluginSecret(pluginId, field.key)
         if (before) {
-          changes.push({
+          changes.set(field.key, {
             key: field.key,
             kind: 'reset',
             overridden: false,
@@ -812,18 +836,25 @@ export const pluginSettingsFacade = (pluginId: string): PluginSettingsFacade => 
         }
         continue
       }
+      if (keptOverrides.has(field.key)) {
+        continue
+      }
       const before = snapshotOf(field, overrides)
       try {
         removePluginSettingEntry(pluginId, field.key)
       } catch {
-        announceSettingsChange(pluginId, changes)
-        return
+        announceSettingsChange(pluginId, orderedChanges())
+        return { ok: false, code: 'invalid-input' }
       }
       if (before.overridden) {
-        changes.push({ key: field.key, kind: 'reset', overridden: false })
+        changes.set(field.key, { key: field.key, kind: 'reset', overridden: false })
       }
     }
-    announceSettingsChange(pluginId, changes)
+    announceSettingsChange(pluginId, orderedChanges())
+    if (failure !== null) {
+      return { ok: false, code: 'invalid-input', detail: failure }
+    }
+    return { ok: true }
   },
 })
 

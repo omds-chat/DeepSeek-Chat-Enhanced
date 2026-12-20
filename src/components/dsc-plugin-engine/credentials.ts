@@ -105,25 +105,37 @@ export const writePluginSecret = async (
   if (trimmed.length > MAX_PLUGIN_SECRET_LENGTH) {
     return { ok: false, reason: 'secret value is too long' }
   }
-  memory.set(mirrorKey(secretSourceId(pluginId, fieldKey), SECRET_BASE_URL), {
-    sourceId: secretSourceId(pluginId, fieldKey),
+  const sourceId = secretSourceId(pluginId, fieldKey)
+  const key = mirrorKey(sourceId, SECRET_BASE_URL)
+  const previous = memory.get(key)
+  const credential: SourceCredential = {
+    sourceId,
     baseUrl: SECRET_BASE_URL,
     apiKey: trimmed,
     updatedAt: Date.now(),
-  })
+  }
+  memory.set(key, credential)
   const db = await openCredentialDB()
   if (!db) {
     return { ok: true }
   }
   try {
     await db.put(STORE, {
-      source_id: secretSourceId(pluginId, fieldKey),
+      source_id: sourceId,
       base_url: SECRET_BASE_URL,
       api_key: trimmed,
-      updated_at: Date.now(),
+      updated_at: credential.updatedAt,
     })
     return { ok: true }
   } catch (error) {
+    // 落盘失败时撤销本次内存写入, 避免镜像留下未持久化的新值
+    if (memory.get(key) === credential) {
+      if (previous === undefined) {
+        memory.delete(key)
+      } else {
+        memory.set(key, previous)
+      }
+    }
     degraded = true
     return { ok: false, reason: describe(error) }
   }
@@ -305,27 +317,32 @@ export const readSourceCredential = async (
 
 /**
  * 清除某个端点基址对应的凭证; 只删这一个键, 不碰同端点其它基址的记录, 也不碰 plugin-secret 键空间。
- * 记录不存在或基址不合法时按无操作处理。
+ * 记录不存在或基址不合法时按无操作处理并返回成功。
+ * 落盘删除失败时保留内存镜像并返回失败, 由调用方决定是否广播状态变化。
  */
 export const clearSourceCredential = async (
   sourceId: string,
   baseUrl: string,
   policy?: HttpEndpointPolicy
-): Promise<void> => {
+): Promise<WriteCredentialResult> => {
   const normalized = normalizeSourceBaseUrl(baseUrl, policy)
   if (!isSourceId(sourceId) || normalized === null) {
-    return
+    return { ok: true }
   }
-  memory.delete(mirrorKey(sourceId, normalized))
+  const key = mirrorKey(sourceId, normalized)
   const db = await openCredentialDB()
   if (!db) {
-    return
+    memory.delete(key)
+    return { ok: true }
   }
   try {
     await db.delete(STORE, [sourceId, normalized])
-  } catch {
+  } catch (error) {
     degraded = true
+    return { ok: false, reason: describe(error) }
   }
+  memory.delete(key)
+  return { ok: true }
 }
 
 /**
@@ -353,7 +370,9 @@ export const writeSourceCredential = async (
     apiKey: trimmed,
     updatedAt: Date.now(),
   }
-  memory.set(mirrorKey(sourceId, normalized), credential)
+  const key = mirrorKey(sourceId, normalized)
+  const previous = memory.get(key)
+  memory.set(key, credential)
   const db = await openCredentialDB()
   if (!db) {
     return { ok: true }
@@ -367,6 +386,14 @@ export const writeSourceCredential = async (
     })
     return { ok: true }
   } catch (error) {
+    // 落盘失败时撤销本次内存写入, 原先有值则还原旧值
+    if (memory.get(key) === credential) {
+      if (previous === undefined) {
+        memory.delete(key)
+      } else {
+        memory.set(key, previous)
+      }
+    }
     degraded = true
     return { ok: false, reason: describe(error) }
   }

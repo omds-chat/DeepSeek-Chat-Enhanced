@@ -327,7 +327,7 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | 归属 | 映射的 `sourceId` 必须由调用插件当前生效地声明(该 id 的 kept owner);只登记在 `owners` 里的同定义后声明方与冲突落败方不算。非生效 owner 的 `secretConfigured` 恒为 false,`set` 与 `reset` 返回 `invalid-input` 且不写不清,`resetAll` 按解析失败跳过;声明被撤销或被接替后同样失效 |
 | 写入 | 带映射的 secret 只写 `writeSourceCredential(sourceId, baseUrl, value, policy)`,不再写 `plugin-secret:` 键;长度上限仍为 4096 字符,值 trim 后落盘 |
 | 配置状态 | `secretConfigured` 与 `values()` / `overrides()` 中的同名字段以 `readSourceCredential(sourceId, baseUrl, policy).status === 'ok'` 为准;`missing` 与 `stale` 都回答 false |
-| 重置 | `reset` / `resetAll` 删除当前映射基址的 source credential(只删 `[sourceId, 规范化 baseUrl]` 这一个键,不碰其它基址与 `plugin-secret:` 键);`resetAll` 先按重置前的覆盖值解析全部映射,避免先删 baseUrl 覆盖导致清错基址 |
+| 重置 | `reset` / `resetAll` 删除当前映射基址的 source credential(只删 `[sourceId, 规范化 baseUrl]` 这一个键,不碰其它基址与 `plugin-secret:` 键);`resetAll` 先按重置前的覆盖值解析全部映射,避免先删 baseUrl 覆盖导致清错基址。清除落盘失败时 `reset` 返回 `invalid-input` 且不广播;`resetAll` 同样返回失败,保留失败映射所依赖的 baseUrl 覆盖供重试,不广播未清除成功的字段 |
 | 失败 | 映射存在但调用插件不是该 `sourceId` 的当前生效 owner,或基址为空、非法、无法解析时,`set` 与 `reset` 返回 `invalid-input`,不写也不清;此时 `secretConfigured` 为 false |
 | 基址变化 | 不自动迁移或清理旧凭证:改 `baseUrl` 后按新基址读不到旧 Key,旧基址记录仍保留,同 `sourceId` 的旧记录会让新基址读取得到 `stale`;`reset` 只清当前基址,旧基址记录需切回该基址再 reset |
 | 无映射 | 不带 `sourceCredential` 的 secret 保持原行为:写 `plugin-secret:<pluginId>:<fieldKey>`,读取与重置也只作用于该键空间 |
@@ -492,7 +492,7 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 
 `engine.sourceRegistry()` 返回合并后的端点描述、端点 id 到声明方的 `owners`、能力矩阵与冲突列表，供设置界面展示。能力矩阵对九个端点能力逐项给出提供它的端点 id，没有端点提供时为空数组。`context.provider.unregisterSource(id)` 只撤销本插件自己的该 id 声明，其他声明方仍保留，首声明方退出后下一份声明重新成为唯一定义。停用或卸载插件时撤销该插件的全部声明。
 
-`credentials.ts` 供引擎的执行路径与设置写侧使用：读 `readSourceCredential(sourceId, baseUrl, policy?)`、写 `writeSourceCredential(sourceId, baseUrl, apiKey, policy?)`、按精确键清理 `clearSourceCredential(sourceId, baseUrl, policy?)`；带 `sourceCredential` 映射的 secret 字段由 `pluginSettings.ts` 调用写、读与清理，无映射的 secret 走同文件的 `plugin-secret:` 键空间。基址规范化与声明期同源——引擎传入宿主的局域网 http 开关，夹具不传时保持默认的严格口径——与安装记录分库（`<APP_NAME>-plugin-sources`），键是「端点 id + 规范化后的基址」，IndexedDB 不可用时降级为内存镜像。读取结论有三态：`ok` 可用；`missing` 没有记录；`stale` 同一端点 id 还存在别的基址的记录，说明端点换过主机，必须重新填写，不能把旧 Key 发到新主机。它不从引擎门面再导出，插件既拿不到读写入口，也拿不到任何凭证值。
+`credentials.ts` 供引擎的执行路径与设置写侧使用：读 `readSourceCredential(sourceId, baseUrl, policy?)`、写 `writeSourceCredential(sourceId, baseUrl, apiKey, policy?)`、按精确键清理 `clearSourceCredential(sourceId, baseUrl, policy?)`；带 `sourceCredential` 映射的 secret 字段由 `pluginSettings.ts` 调用写、读与清理，无映射的 secret 走同文件的 `plugin-secret:` 键空间。基址规范化与声明期同源——引擎传入宿主的局域网 http 开关，夹具不传时保持默认的严格口径——与安装记录分库（`<APP_NAME>-plugin-sources`），键是「端点 id + 规范化后的基址」，IndexedDB 不可用时降级为内存镜像。写入或清除落盘失败时返回 `{ ok: false, reason }`：写入回滚本次内存改动（原先有值则还原），清除保留原内存镜像与数据库记录；清除成功、记录不存在或参数不合法时返回 `{ ok: true }`。读取结论有三态：`ok` 可用；`missing` 没有记录；`stale` 同一端点 id 还存在别的基址的记录，说明端点换过主机，必须重新填写，不能把旧 Key 发到新主机。它不从引擎门面再导出，插件既拿不到读写入口，也拿不到任何凭证值。
 
 示例只声明一条端点，不执行：
 
