@@ -3,7 +3,8 @@ import { APP_NAME } from '../brand.js'
 
 /*
  * 页面版本继承：构建时把版本注进 index.html 的 meta 标签，发布流水线在站点根下留存历史版本目录。
- * 页面加载后执行一次，当前实际加载的版本与上次使用的版本不一致时提示用户二选一，并把结论写回储存。
+ * 页面加载后执行一次。预发行当前页只把当前版本记为 last-used，不参与继承提示；
+ * 正式发行页面的当前版本与上次使用的版本不一致时提示用户二选一，并把结论写回储存。
  */
 
 /** 构建时注入页面版本的 meta 标签名，取值形如 dsc-1.0.0 */
@@ -18,6 +19,8 @@ const ACK_KEY = `${APP_NAME}:page-version-ack`
 const REFRESH_KEY = `${APP_NAME}:page-version-refreshing`
 /** 版本 tag 的取值规则，与发布流水线的 tag 校验保持一致 */
 const VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z._-]*$/
+/** 预发行 tag 的取值规则：正式版本号后接 -XXX.序号，XXX 为小写字母串 */
+const PRERELEASE_TAG_PATTERN = /^dsc-[0-9]+\.[0-9]+\.[0-9]+-[a-z]+\.[0-9]+$/
 /** 待处理的版本不一致；pending 非空时界面显示提示 */
 export type PageVersionPending = {
   /** 当前实际加载的页面版本 */
@@ -28,12 +31,9 @@ export type PageVersionPending = {
   previousUrl: string
 }
 
-type PageVersionState = { pending: PageVersionPending | null }
+type PageVersionState = { pending: PageVersionPending | null; inherited: boolean }
 
-export const usePageVersion = create<PageVersionState>(() => ({ pending: null }))
-
-/** 是否已经执行过一次状态继承，避免重复提示 */
-let inherited = false
+export const usePageVersion = create<PageVersionState>(() => ({ pending: null, inherited: false }))
 
 const readStored = (key: string): string | null => {
   try {
@@ -86,6 +86,12 @@ export const versionTag = (value: string | null | undefined): string | null => {
   return VERSION_PATTERN.test(tag) ? tag : null
 }
 
+/** 是否为预发行 tag；入参先按 versionTag 归一化 */
+export const isPrereleaseTag = (value: string | null | undefined): boolean => {
+  const tag = versionTag(value)
+  return tag !== null && PRERELEASE_TAG_PATTERN.test(tag)
+}
+
 /** 读取当前实际加载的页面版本；meta 缺失或内容不是版本 tag 时返回 null */
 export const readPageVersion = (): string | null => {
   const meta = document.querySelector<HTMLMetaElement>(`meta[name="${VERSION_META}"]`)
@@ -104,16 +110,17 @@ const pageDirectory = (href: string): URL => {
   return url
 }
 
-/** 站点根地址；部署在子路径下时保留子路径，当前页面已在 <站点根>/<tag>/ 快照目录里时先去掉该目录 */
+/** 站点根地址；部署在子路径下时保留子路径，当前页面已在 <站点根>/<tag>/ 或 /latest/ 快照目录里时先去掉该目录 */
 export const siteRootHref = (
   href: string = document.baseURI,
   tag: string | null = readPageVersion()
 ): string => {
   const url = pageDirectory(href)
-  // 页面目录的末段与当前加载版本的 tag 一致即视为本版快照目录，直接剥掉；tag 未知时保持目录不变
+  // 末段是当前加载版本的 tag 或 latest 别名时视为快照目录，直接剥掉；其他路径保持原目录
   const dir = url.pathname.slice(0, -1)
   const slash = dir.lastIndexOf('/')
-  if (tag !== null && dir.slice(slash + 1) === tag) {
+  const leaf = dir.slice(slash + 1)
+  if (leaf === 'latest' || (tag !== null && leaf === tag)) {
     url.pathname = slash <= 0 ? '/' : dir.slice(0, slash + 1)
   }
   return url.href
@@ -133,10 +140,11 @@ const ackValue = (current: string, previous: string): string => `${current}|${pr
 
 /** 页面加载后执行一次状态继承；返回是否显示了提示 */
 export const runPageVersionInherit = (): boolean => {
-  if (inherited) {
-    return usePageVersion.getState().pending !== null
+  const state = usePageVersion.getState()
+  if (state.inherited) {
+    return state.pending !== null
   }
-  inherited = true
+  usePageVersion.setState({ inherited: true })
   const current = readPageVersion()
   if (current === null) {
     return false
@@ -144,6 +152,12 @@ export const runPageVersionInherit = (): boolean => {
   // 刚点过「刷新到最新版」：直接采纳刷新后加载到的版本，不再提示
   if (sessionMark() !== null) {
     clearSessionMark()
+    writeStored(LAST_KEY, current)
+    return false
+  }
+  // 预发行不占站点根，也不更新 latest，最新与旧版本链接不可用；只记录当前版本，不提示
+  if (isPrereleaseTag(current)) {
+    usePageVersion.setState({ pending: null })
     writeStored(LAST_KEY, current)
     return false
   }
