@@ -280,8 +280,16 @@ export type ChatCapability = {
  * 插件既拿不到凭证，也拿不到请求对象。
  */
 export type ProviderCapability = {
-  /** 声明一个供应端点；同 id 定义不一致时该声明不生效，冲突记入引擎日志与注册表视图 */
+  /**
+   * 声明一个供应端点；同一插件对同 id 的再次声明替换自己的旧定义。
+   * 与其他插件同 id 且定义不一致时该声明不生效，冲突记入引擎日志与注册表视图。
+   */
   registerSource(descriptor: CoreSourceDescriptor): void
+  /**
+   * 撤销本插件对某个端点 id 的声明；只删自己的条目，其他插件的同 id 声明不受影响。
+   * 同步调用，不占 provider:source 的限流名额；id 未声明时无操作，未申请 provider:source 时抛 PluginCapabilityError。
+   */
+  unregisterSource(id: string): void
   /**
    * 按当前选中的端点执行一次能力调用；只有清单申请了 provider:run 才可用。
    * 缺省取该能力在注册表里的第一个端点；options.sourceId 给出时改选该 id 的已注册端点，

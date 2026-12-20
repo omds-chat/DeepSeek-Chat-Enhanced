@@ -128,7 +128,7 @@
 声明的步骤：
 
 1. 在清单的 `capabilities` 里申请 `provider:source`。
-2. 在激活时调用 `context.provider.registerSource(descriptor)`，一个端点一次调用。
+2. 在激活时调用 `context.provider.registerSource(descriptor)`，一个端点一次调用；需要更新或撤销自己已登记的端点时调用 `registerSource` 的新定义或 `context.provider.unregisterSource(id)`。
 3. 描述按下面这张表填写。
 
 | 字段 | 必填 | 说明 |
@@ -154,14 +154,16 @@
 
 | 情形 | 结果 |
 |:---:|:---:|
-| 未申请 `provider:source` 就登记 | 抛 `PluginCapabilityError`，并提示 `pluginCapabilityDenied` |
+| 未申请 `provider:source` 就登记或注销 | 抛 `PluginCapabilityError`，并提示 `pluginCapabilityDenied` |
 | 描述不合格 | 抛 `PluginSourceError`，原因取 `id`、`label`、`format`、`baseUrl`、`capabilities`、`endpoints` 之一，并提示 `pluginSourceRejected` |
+| 同一插件对同一端点 id 再次登记、定义不同 | 用新定义替换该插件自己的旧条目，不与自己判冲突；与其他插件的声明仍按下两行判定 |
 | 端点 id 与别的插件相同、定义也相同 | 合并成一个端点，能力清单取并集 |
 | 端点 id 与别的插件相同、定义不同 | 先声明的那份临时生效，后声明的不生效，冲突记入引擎日志与 `engine.sourceRegistry()`；冲突方也记入声明方列表 |
-| 同一插件在一次激活内声明超过 50 个端点 | 抛 `PluginRateLimitError`，该次激活失败并按失败路径撤销全部声明 |
+| 调用 `context.provider.unregisterSource(id)` | 同步撤销本插件自己的该 id 声明，只删自己的条目，不占限流名额；id 未声明时无操作 |
+| 同一插件在 10 秒内登记超过 50 次 | 抛 `PluginRateLimitError`，该次激活失败并按失败路径撤销全部声明；注销不占登记名额 |
 | 插件停用或卸载 | 该插件的全部声明撤销，其他声明方仍可提供同一端点 |
 
-定义比对只看 `format`、规范化后的 `baseUrl` 与 `endpoints` 三项；`label` 差异只算展示差异，不判冲突。未决期先声明的那份临时生效，代价必须知道：后声明方的插件会看到 id 在表里，但执行期只认先声明方的基址；冲突方声明的能力在冲突解决前不进能力矩阵；冲突是需要界面主动展示的状态，不展示等于没有标记；先声明方退出后，下一份声明重新成为唯一定义。
+定义比对只看 `format`、规范化后的 `baseUrl` 与 `endpoints` 三项；`label` 差异只算展示差异，不判冲突。同一插件的同 id 新定义替换旧条目，不与自己判冲突；其他插件此前追加的冲突声明仍保留，首声明方更新定义后冲突仍可见并改按新定义判定。未决期先声明的那份临时生效，代价必须知道：后声明方的插件会看到 id 在表里，但执行期只认先声明方的基址；冲突方声明的能力在冲突解决前不进能力矩阵；冲突是需要界面主动展示的状态，不展示等于没有标记；先声明方退出或注销该 id 后，下一份声明重新成为唯一定义。
 
 端点能力标识共九个：`text.generate`、`reasoning.think`、`vision.image`、`document.read`、`audio.asr`、`audio.tts`、`tool.web-search`、`tool.read-url`、`models.list`。当前只有 `text.generate` 与 `models.list` 已经落地，其余七项声明了也不会被执行：内核按 `unsupported` 拒绝，引擎侧对应 `capability-unimplemented`。描述里没有声明的能力同样拒绝，原因是 `capability`；基址不可用按 `endpoint` 拒绝。
 
@@ -305,6 +307,8 @@ export const activate = (context) => {
 | 插件首次读取某个来源地址 | 提示用户一次 `pluginAssetSourceFirstUse`;之后的读取失败只写该插件的插件日志 |
 | 插件数据超过 64KB 或无法序列化 | 抛 `PluginDataError`,并提示 `pluginDataQuotaExceeded` 或 `pluginDataInvalid` |
 | 声明供应端点时描述不合格 | 抛 `PluginSourceError`,原因取 `id`、`label`、`format`、`baseUrl`、`capabilities`、`endpoints` 之一,并提示 `pluginSourceRejected` |
+| 同一插件对同一端点 id 再次声明且定义不同 | 用新定义替换该插件自己的旧条目,不产生自冲突 |
+| 注销自己未声明的端点 id | 无操作;注销只删本插件自己的条目,不占限流名额 |
 | 两个插件声明同一端点 id 但定义不同 | 先声明的那份临时生效,后声明不生效,冲突记入引擎日志与 `engine.sourceRegistry()` |
 | 端点换过主机后旧凭证被读取 | 读取结论为 `stale`,不复用旧 Key,要求重新填写 |
 

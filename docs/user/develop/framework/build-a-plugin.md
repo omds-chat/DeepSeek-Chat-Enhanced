@@ -135,7 +135,7 @@ export const activate = (context) => {
 | `plugins:storage` | 全部插件 | `context.storage.get`、`set`、`remove` | 100 次 / 10 秒 |
 | `chat:request` | 全部插件 | `context.chat.onBeforeRequest` | 10 次 / 10 秒(仅登记) |
 | `assets:read` | 全部插件 | `context.assets.readText`、`context.assets.readBytes` | 120 次 / 10 秒 |
-| `provider:source` | 全部插件 | `context.provider.registerSource` | 50 次 / 10 秒(仅登记) |
+| `provider:source` | 全部插件 | `context.provider.registerSource`、`context.provider.unregisterSource` | 50 次 / 10 秒(仅登记；注销不占名额) |
 | `provider:run` | 全部插件 | `context.provider.run` | 10 次 / 10 秒 |
 | `net:fetch` | 仅内置插件 | `context.net.getText`、`context.net.postJson` | 10 次 / 10 秒 |
 
@@ -190,7 +190,7 @@ export const activate = async (context) => {
 
 ### 供应端点声明
 
-申请 `provider:source` 后,插件可以声明自己能为宿主提供哪些供应端点(provider endpoint)。声明只交描述,不交执行代码:执行仍在内核,凭证由引擎在执行时取用,插件拿不到。字段、基址规范化与合并冲突口径见 [dsc 插件产物规范](../basic/plugin-product-spec.md) 的「插件声明供应端点」一节。
+申请 `provider:source` 后,插件可以声明自己能为宿主提供哪些供应端点(provider endpoint)。声明只交描述,不交执行代码:执行仍在内核,凭证由引擎在执行时取用,插件拿不到。同一插件对同 id 的再次声明替换自己的旧定义,`context.provider.unregisterSource(id)` 同步撤销本插件自己的该 id 声明且不占限流名额。字段、基址规范化与合并冲突口径见 [dsc 插件产物规范](../basic/plugin-product-spec.md) 的「插件声明供应端点」一节。
 
 ### 调用供应端点
 

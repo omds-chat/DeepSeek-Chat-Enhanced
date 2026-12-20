@@ -11,7 +11,8 @@ import {
 /**
  * 供应端点注册表。
  * 插件只交描述: 引擎按端点 id 合并声明, 能力清单取并集;
- * 定义不一致时判冲突, 未决期先声明的那份临时生效并打上冲突标记。
+ * 同一 owner 对同一 id 的声明以最新定义替换旧条目; 不同 owner 的定义不一致时判冲突,
+ * 未决期先声明的那份临时生效并打上冲突标记。
  * 这里只做描述层面的合并, 不执行任何请求; 执行在 dsc-core 的 source:run 入口。
  * 直接引用 dsc-core 的 source-catalog 而不是门面: 那是纯数据模块, 引用它不会带出 store 与网络层。
  */
@@ -228,7 +229,8 @@ export const selectedSource = (
  * 登记一条供应端点声明。
  * 登记前统一规范化: 描述里的 baseUrl 先过 normalizeSourceDescriptor, 注册表里保存与比对的都是规范化后的值。
  * 基址的 http 放行策略由调用方传入: 引擎按宿主的局域网开关给, 夹具不传时保持默认的严格口径。
- * 完全相同的重复声明按无操作处理; 与已生效的定义不一致时不生效, 返回这条冲突供调用方记日志。
+ * 同一 owner 已声明过同 id 时, 用新定义替换自己的旧条目, 不与自己判冲突; 完全相同的重复声明按无操作处理。
+ * 其他 owner 已让该 id 生效且定义不一致时, 本次声明仍只追加、不生效, 返回这条冲突供调用方记日志。
  */
 export const declareSource = (
   owner: string,
@@ -243,14 +245,39 @@ export const declareSource = (
   if (owned.some((item) => sameDeclaration(item, normalized))) {
     return []
   }
+  const ownIndex = owned.findIndex((item) => item.id === normalized.id)
   const view = sourceView()
   const existing = view.sources.find((source) => source.id === normalized.id)
+  const keptOwner = existing === undefined ? undefined : view.owners[existing.id]?.[0]
   const conflicts =
-    existing && differingFields(existing, normalized).length > 0
-      ? [toConflict(view.owners[existing.id]?.[0] ?? owner, existing, owner, normalized)]
+    existing && keptOwner !== owner && differingFields(existing, normalized).length > 0
+      ? [toConflict(keptOwner ?? owner, existing, owner, normalized)]
       : []
-  declarations.set(owner, [...owned, normalized])
+  if (ownIndex >= 0) {
+    const next = [...owned]
+    next[ownIndex] = normalized
+    declarations.set(owner, next)
+  } else {
+    declarations.set(owner, [...owned, normalized])
+  }
   return conflicts
+}
+
+/** 撤销某个插件对某个端点 id 的声明; 只动该 owner 自己的条目, 其他 owner 的声明不受影响 */
+export const forgetSource = (owner: string, id: string): void => {
+  const owned = declarations.get(owner)
+  if (!owned) {
+    return
+  }
+  const next = owned.filter((item) => item.id !== id)
+  if (next.length === owned.length) {
+    return
+  }
+  if (next.length === 0) {
+    declarations.delete(owner)
+  } else {
+    declarations.set(owner, next)
+  }
 }
 
 /** 撤销某个插件的全部声明; 停用与卸载时调用 */

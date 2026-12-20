@@ -43,7 +43,7 @@ import {
   type PluginAsset,
 } from './assetDownload.js'
 import { isBuiltinPlugin, isTrustedSourcePlugin, type PluginRecord } from './registry.js'
-import { PluginSourceError, selectedSource, type SourceConflict } from './sources.js'
+import { PluginSourceError, forgetSource, selectedSource, type SourceConflict } from './sources.js'
 import type {
   AssetsCapability,
   CallOptions,
@@ -434,7 +434,8 @@ export const createPluginContext = ({
   /**
    * 供应端点声明：只登记描述，不交执行代码。
    * 描述形态在引擎侧先校验一遍（含基址规范化），不合格的声明直接拒绝，不入注册表；
-   * 同 id 定义不一致时后声明不生效，冲突写插件日志（引擎日志另记一份）。
+   * 同一插件对同 id 的再次声明替换自己的旧定义；与其他插件冲突时后声明不生效，
+   * 冲突写插件日志（引擎日志另记一份）。注销只撤销本插件自己的该 id 声明，不占限流名额。
    */
   const provider: ProviderCapability = {
     run: (capability, payload, options) =>
@@ -470,6 +471,10 @@ export const createPluginContext = ({
             ' stays effective until it is resolved'
         )
       }
+    },
+    unregisterSource: (id) => {
+      ensureGranted('provider:source')
+      forgetSource(manifest.id, id)
     },
   }
 

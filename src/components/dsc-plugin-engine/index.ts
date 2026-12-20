@@ -319,8 +319,8 @@ export const installPluginEngine = (): PluginEngine => {
 
   /**
    * 登记一条供应端点声明。
-   * 冲突不阻断声明以外的任何流程：先声明的那份临时生效，后声明的不生效并记一条引擎日志，
-   * 冲突同时出现在 sourceRegistry() 里，供设置界面展示。
+   * 同一插件对同 id 的新定义替换自己的旧条目；不同插件之间的冲突不阻断声明以外的任何流程：
+   * 先声明的那份临时生效，后声明的不生效并记一条引擎日志，冲突同时出现在 sourceRegistry() 里。
    */
   const registerSource = (
     pluginId: string,

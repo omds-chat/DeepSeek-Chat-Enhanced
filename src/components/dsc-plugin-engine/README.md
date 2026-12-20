@@ -169,10 +169,10 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | `assets:download` | 3 次 / 10 秒, 总流量 512 MB / 10 秒(数值可调, 见 `assetDownload.ts` 的 `ASSET_DOWNLOAD_LIMIT`) | 不设单次超时, 传输慢不等于失败; 取消即真正中止 | `context.assets.download`(仅受信来源插件) |
 | `plugins:storage` | 100 次 / 10 秒 | 同步调用 | `context.storage.get`、`set`、`remove` |
 | `chat:request` | 10 次 / 10 秒(仅登记) | 同步调用,单次预算 10 毫秒 | `context.chat.onBeforeRequest` |
-| `provider:source` | 50 次 / 10 秒(仅登记) | 同步调用 | `context.provider.registerSource` |
+| `provider:source` | 50 次 / 10 秒(仅登记) | 同步调用 | `context.provider.registerSource`、`context.provider.unregisterSource` |
 | `provider:run` | 10 次 / 10 秒 | 15 秒(只覆盖建立调用) | `context.provider.run` |
 
-`provider:source` 的上限按「声明次数」计:每次 `context.provider.registerSource` 占一个名额,一个插件可能声明多条端点,因此上限取 50。声明集中在激活阶段,超过上限抛 `PluginRateLimitError`,整次激活失败并按失败路径撤销该插件的全部声明。
+`provider:source` 的上限按「声明次数」计:每次 `context.provider.registerSource` 占一个名额,一个插件可能声明多条端点,因此上限取 50;同一插件对同 id 的再次声明也占一个名额,并替换自己的旧定义。`context.provider.unregisterSource(id)` 只撤销本插件自己的该 id 声明,不占名额。声明超过上限抛 `PluginRateLimitError`,整次激活失败并按失败路径撤销该插件的全部声明。
 
 表里的「同步调用」表示该成员同步返回,没有超时(同步调用不适用超时),策略表因此不给它填超时数值;`events:session`、`chat:request` 与 `ui:slot` 只登记、不逐次执行耗时操作,同样没有超时。超时只对异步成员生效:`settings:surface` 的 3 秒只落在异步成员 `overrides` 上,登记、读值与订阅登记都是同步成员,不受影响。
 
@@ -446,7 +446,8 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | 环节 | 位置 | 说明 |
 |:---:|:---:|:---:|
 | 能力 | `provider:source`、`provider:run` | 前者管声明、后者管执行；未申请时调用对应成员抛 `PluginCapabilityError` |
-| 注册接口 | `context.provider.registerSource(descriptor)` | 登记一份端点描述；只登记，不执行，不发起网络请求 |
+| 注册接口 | `context.provider.registerSource(descriptor)` | 登记一份端点描述；只登记，不执行，不发起网络请求；同一插件对同 id 的再次登记替换自己的旧定义 |
+| 注销接口 | `context.provider.unregisterSource(id)` | 同步撤销本插件自己的该 id 声明，只删自己的条目，不占 `provider:source` 限流名额；id 未声明时无操作 |
 | 注册表 | `sources.ts` | 合并全部插件的声明，能力清单按端点 id 取并集；`selectedSource` 未给 `sourceId` 时给出该能力的第一个端点，给出时按 id 取已注册端点 |
 | 凭证 | `credentials.ts` | 按「端点 id + 规范化后的基址」存 IndexedDB，执行时读取；带 `sourceCredential` 映射的设置 secret 由宿主写侧保存到同一凭证库；不从引擎门面导出 |
 | 执行入口 | `context.provider.run(capability, payload, options?)` | 清单申请 `provider:run` 后可用；`options.sourceId` 指定本次执行端点，缺省取该能力的第一个端点；引擎读凭证，失败按错误码抛出 |
@@ -478,14 +479,15 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | 情形 | 结论 |
 |:---:|:---:|
 | 端点 id 不同 | 各自入表 |
-| 端点 id 相同、定义一致 | 能力清单取并集，声明方都记进 `owners` |
-| 端点 id 相同、定义不一致 | 先声明的那份临时生效，后声明的不生效，记一条 `SourceConflict` |
+| 同一插件对同一端点 id 再次声明、定义不同 | 用新定义替换该插件自己的旧条目，不与自己判冲突；与其他插件的声明仍按下两行判定 |
+| 不同插件的端点 id 相同、定义一致 | 能力清单取并集，声明方都记进 `owners` |
+| 不同插件的端点 id 相同、定义不一致 | 先声明的那份临时生效，后声明的不生效并追加保留，记一条 `SourceConflict` |
 
-`SourceConflict` 带端点 id、冲突字段、临时生效与被拒绝的两份描述，以及双方的插件 id。定义比对只看 `format`、规范化后的 `baseUrl` 与 `endpoints` 三项：这三项决定请求发到哪里、按什么协议组装；`label` 只是展示名，差异不算冲突，展示名取先声明方；能力清单按并集合并，也不参与判定。
+`SourceConflict` 带端点 id、冲突字段、临时生效与被拒绝的两份描述，以及双方的插件 id。定义比对只看 `format`、规范化后的 `baseUrl` 与 `endpoints` 三项：这三项决定请求发到哪里、按什么协议组装；`label` 只是展示名，差异不算冲突，展示名取先声明方；能力清单按并集合并，也不参与判定。同一插件的同 id 新定义替换旧条目，旧条目不再留在声明里；其他插件此前追加的冲突声明仍保留，首声明方更新定义后冲突仍可见，并改按新定义判定。
 
 未决期先声明的那份临时生效，代价写在文档里而不是藏起来：后声明方的插件会看到 id 在表里，但执行期只认先声明方的基址；冲突方声明的能力不进能力矩阵；冲突只体现在注册表视图与引擎日志里，界面必须主动展示；先声明方退出后，下一份声明重新成为唯一定义。`owners` 把冲突方也记进去，因此「谁还声明过这个 id」在冲突期也查得到。
 
-`engine.sourceRegistry()` 返回合并后的端点描述、端点 id 到声明方的 `owners`、能力矩阵与冲突列表，供设置界面展示。能力矩阵对九个端点能力逐项给出提供它的端点 id，没有端点提供时为空数组。停用或卸载插件时撤销该插件的全部声明。
+`engine.sourceRegistry()` 返回合并后的端点描述、端点 id 到声明方的 `owners`、能力矩阵与冲突列表，供设置界面展示。能力矩阵对九个端点能力逐项给出提供它的端点 id，没有端点提供时为空数组。`context.provider.unregisterSource(id)` 只撤销本插件自己的该 id 声明，其他声明方仍保留，首声明方退出后下一份声明重新成为唯一定义。停用或卸载插件时撤销该插件的全部声明。
 
 `credentials.ts` 供引擎的执行路径与设置写侧使用：读 `readSourceCredential(sourceId, baseUrl, policy?)`、写 `writeSourceCredential(sourceId, baseUrl, apiKey, policy?)`、按精确键清理 `clearSourceCredential(sourceId, baseUrl, policy?)`；带 `sourceCredential` 映射的 secret 字段由 `pluginSettings.ts` 调用写、读与清理，无映射的 secret 走同文件的 `plugin-secret:` 键空间。基址规范化与声明期同源——引擎传入宿主的局域网 http 开关，夹具不传时保持默认的严格口径——与安装记录分库（`<APP_NAME>-plugin-sources`），键是「端点 id + 规范化后的基址」，IndexedDB 不可用时降级为内存镜像。读取结论有三态：`ok` 可用；`missing` 没有记录；`stale` 同一端点 id 还存在别的基址的记录，说明端点换过主机，必须重新填写，不能把旧 Key 发到新主机。它不从引擎门面再导出，插件既拿不到读写入口，也拿不到任何凭证值。
 
