@@ -542,7 +542,7 @@ export const createPluginContext = ({
      */
     register: (descriptor) =>
       invokeSync('settings:surface', () => {
-        const check = checkSettingDescriptor(descriptor, isTranslationKey)
+        const check = checkSettingDescriptor(descriptor, isTranslationKey, sourceEndpointPolicy())
         if (!check.ok) {
           report('pluginSettingsRejected', { id: manifest.id, reason: check.problem })
           throw new PluginSettingsError(check.problem)

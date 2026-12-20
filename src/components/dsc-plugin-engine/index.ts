@@ -1718,6 +1718,7 @@ export type {
   SettingFieldDescriptor,
   SettingFieldOptions,
   SettingFieldType,
+  SettingSourceCredential,
   SettingOverride,
   SettingValue,
   SettingValueProblem,

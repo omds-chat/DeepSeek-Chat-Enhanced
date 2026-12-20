@@ -315,8 +315,23 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | `min` / `max` / `step` | 否 | number 的取值范围与步进;步进只影响控件交互,不参与校验 |
 | `maxLength` / `pattern` | 否 | text 的长度上限与形态约束;pattern 必须能通过 `new RegExp` 编译 |
 | `options` | select 必填 | 2 到 32 个选项,每项 `{ value, labelKey 或 label }`,value 不得重复 |
+| `sourceCredential` | 否,仅 secret | `{ sourceId, baseUrl }` 或 `{ sourceId, baseUrlFieldKey }`,两种基址二选一;非 secret 字段携带、sourceId 不合法、基址非法、引用字段不存在或不是 text 都按 `invalid-source-credential` 整份拒绝 |
 
-规模上限:最多 32 个字段,描述序列化后不超过 8 KB,超限按 `too-many-fields` / `descriptor-too-large` 拒绝。
+规模上限:最多 32 个字段,描述序列化后不超过 8 KB(含 `sourceCredential` 映射),超限按 `too-many-fields` / `descriptor-too-large` 拒绝。
+
+`sourceCredential` 把 secret 字段显式映射到供应端点凭证库,让设置页填写的 API Key 成为 `provider:run` 能读到的 source credential:
+
+| 规则 | 规定 |
+|:---:|:---|
+| 声明 | `sourceId` 须符合供应端点 id 词表;`baseUrl` 是固定基址,声明时按宿主策略规范化;`baseUrlFieldKey` 须指向同一份描述里的 text 字段,保存时取该字段的当前生效值(覆盖值优先,否则默认值)并按当时的宿主策略规范化 |
+| 写入 | 带映射的 secret 只写 `writeSourceCredential(sourceId, baseUrl, value, policy)`,不再写 `plugin-secret:` 键;长度上限仍为 4096 字符,值 trim 后落盘 |
+| 配置状态 | `secretConfigured` 与 `values()` / `overrides()` 中的同名字段以 `readSourceCredential(sourceId, baseUrl, policy).status === 'ok'` 为准;`missing` 与 `stale` 都回答 false |
+| 重置 | `reset` / `resetAll` 删除当前映射基址的 source credential(只删 `[sourceId, 规范化 baseUrl]` 这一个键,不碰其它基址与 `plugin-secret:` 键);`resetAll` 先按重置前的覆盖值解析全部映射,避免先删 baseUrl 覆盖导致清错基址 |
+| 失败 | 映射存在但基址为空、非法或无法解析时,`set` 与 `reset` 返回 `invalid-input`,不写也不清;此时 `secretConfigured` 为 false |
+| 基址变化 | 不自动迁移或清理旧凭证:改 `baseUrl` 后按新基址读不到旧 Key,旧基址记录仍保留,同 `sourceId` 的旧记录会让新基址读取得到 `stale`;`reset` 只清当前基址,旧基址记录需切回该基址再 reset |
+| 无映射 | 不带 `sourceCredential` 的 secret 保持原行为:写 `plugin-secret:<pluginId>:<fieldKey>`,读取与重置也只作用于该键空间 |
+
+映射只对 `settings:surface` 的 secret 写入生效;页面型槽位的表单复用同一字段校验,但不经 `pluginSettings.set` 写凭证。
 
 值的语义分两层:默认层来自描述的 `default`,用户覆盖层落在 dsc-core 的设置命名空间(`<APP_NAME>:plugin-settings:<pluginId>`,概念上是 `settings/<pluginId>/<fieldKey>`),与 `plugins:storage` 的插件数据(`<APP_NAME>:plugin-data:<id>`)完全分开——插件用 `storage.set` 写不到这张表,写侧只有引擎的门面,写入前按描述校验,无法绕过。覆盖值不落盘默认值:单插件覆盖层上限 16 KB。覆盖的判定是「覆盖层里有没有这个键」,与生效值是否等于登记默认值无关:用户把字段改成与默认值完全相同的值同样算覆盖,详情页的「已修改」徽标与插件侧的覆盖状态都按这个口径。
 
@@ -326,7 +341,7 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | 插件读覆盖状态 | `context.settings.overrides()` | 只读自身命名空间,逐字段回答用户是否覆盖(`overridden`),口径与详情页的「已修改」徽标一致;secret 字段没有默认值,`overridden` 恒为 `false`,只回答是否已配置(`secretConfigured`),不返回值。读凭证库要等一次异步查询,因此这个成员是异步的 |
 | 插件订阅变更 | `context.settings.onChange(handler)` | 返回释放函数,进入插件的 disposer 集合;回调由引擎在落盘后发起,不占插件的限流名额;停用之后不再回调 |
 | 宿主读写 | `engine.pluginSettings(pluginId)` | 门面:`descriptor()`、`values()`(逐字段的生效值与覆盖状态)、`set(key, value)`、`reset(key)`、`resetAll()`;写前校验,失败返回结构化问题码;三个写入口各自成功落盘后发一条变更通知 |
-| 秘密值 | `credentials.ts` | `secret` 字段复用供应端点凭证库:同一张表、同一套内存镜像与降级口径,键的 source_id 带 `plugin-secret:` 前缀(含冒号,与端点 id 词表不相交);只写不读,读侧只回答「是否已配置」 |
+| 秘密值 | `credentials.ts` | 无映射的 `secret` 字段写供应端点凭证库的 `plugin-secret:` 键空间:键的 source_id 带 `plugin-secret:` 前缀(含冒号,与端点 id 词表不相交),只写不读,读侧只回答「是否已配置」;带 `sourceCredential` 映射的字段改写对应 `[sourceId, 规范化 baseUrl]` 的供应端点凭证,见上表 |
 
 变更通知的载荷:
 
@@ -349,7 +364,7 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 
 宿主 UI:已安装列表点插件名进详情页(不做路由,返回即回列表),详情页由宿主按描述渲染表单。脏值生命周期照抄 dsh:改动即脏、保存才落盘、字段级非法阻塞保存、保存失败保留草稿、离开页面丢弃草稿;每个字段带覆盖徽标(已修改)与「重置为默认」按钮。没有登记描述的插件(未激活、或没有可配置项)显示「本插件没有可配置项」。
 
-卸载清理:登记随停用撤销;覆盖值、秘密值与变更订阅由引擎管理,卸载时一并清除,不在遗留数据区出现。
+卸载清理:登记随停用撤销;覆盖值、无映射的 `plugin-secret:` 秘密值与变更订阅由引擎管理,卸载时一并清除,不在遗留数据区出现。带 `sourceCredential` 映射的 secret 写入的是供应端点凭证库中按「端点 id + 基址」共享的记录,卸载不自动删除这些 source credential;需要清除时由用户先 reset 对应 secret 字段。
 
 ### 插件 UI 槽位（ui:slot）
 
@@ -433,7 +448,7 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | 能力 | `provider:source`、`provider:run` | 前者管声明、后者管执行；未申请时调用对应成员抛 `PluginCapabilityError` |
 | 注册接口 | `context.provider.registerSource(descriptor)` | 登记一份端点描述；只登记，不执行，不发起网络请求 |
 | 注册表 | `sources.ts` | 合并全部插件的声明，能力清单按端点 id 取并集；另有 `selectedSource` 给出当前选中的端点 |
-| 凭证 | `credentials.ts` | 按「端点 id + 规范化后的基址」存 IndexedDB，只在执行时读取；不从引擎门面导出 |
+| 凭证 | `credentials.ts` | 按「端点 id + 规范化后的基址」存 IndexedDB，执行时读取；带 `sourceCredential` 映射的设置 secret 由宿主写侧保存到同一凭证库；不从引擎门面导出 |
 | 执行入口 | `context.provider.run(capability, payload)` | 清单申请 `provider:run` 后可用；引擎选端点、读凭证，失败按错误码抛出 |
 | 执行 | `dsc-core` 的 `source:run` | 引擎专用标识，插件不可达；按能力标识分派 |
 
@@ -472,7 +487,7 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 
 `engine.sourceRegistry()` 返回合并后的端点描述、端点 id 到声明方的 `owners`、能力矩阵与冲突列表，供设置界面展示。能力矩阵对九个端点能力逐项给出提供它的端点 id，没有端点提供时为空数组。停用或卸载插件时撤销该插件的全部声明。
 
-`credentials.ts` 只给引擎的执行路径使用：读 `readSourceCredential(sourceId, baseUrl, policy?)`、写 `writeSourceCredential(sourceId, baseUrl, apiKey, policy?)`，基址规范化与声明期同源——引擎传入宿主的局域网 http 开关，夹具不传时保持默认的严格口径——与安装记录分库（`<APP_NAME>-plugin-sources`），键是「端点 id + 规范化后的基址」，IndexedDB 不可用时降级为内存镜像。读取结论有三态：`ok` 可用；`missing` 没有记录；`stale` 同一端点 id 还存在别的基址的记录，说明端点换过主机，必须重新填写，不能把旧 Key 发到新主机。它不从引擎门面再导出，插件既拿不到读写入口，也拿不到任何凭证值。
+`credentials.ts` 供引擎的执行路径与设置写侧使用：读 `readSourceCredential(sourceId, baseUrl, policy?)`、写 `writeSourceCredential(sourceId, baseUrl, apiKey, policy?)`、按精确键清理 `clearSourceCredential(sourceId, baseUrl, policy?)`；带 `sourceCredential` 映射的 secret 字段由 `pluginSettings.ts` 调用写、读与清理，无映射的 secret 走同文件的 `plugin-secret:` 键空间。基址规范化与声明期同源——引擎传入宿主的局域网 http 开关，夹具不传时保持默认的严格口径——与安装记录分库（`<APP_NAME>-plugin-sources`），键是「端点 id + 规范化后的基址」，IndexedDB 不可用时降级为内存镜像。读取结论有三态：`ok` 可用；`missing` 没有记录；`stale` 同一端点 id 还存在别的基址的记录，说明端点换过主机，必须重新填写，不能把旧 Key 发到新主机。它不从引擎门面再导出，插件既拿不到读写入口，也拿不到任何凭证值。
 
 示例只声明一条端点，不执行：
 

@@ -1,9 +1,20 @@
+import { sourceEndpointPolicy } from '../../services/settings.js'
+import type { HttpEndpointPolicy } from '../../utils/url.js'
+import { isSourceId, normalizeSourceBaseUrl } from '../dsc-core/source-catalog.js'
 import {
   readPluginSettingsOverrides,
   removePluginSettingEntry,
   writePluginSettingEntry,
-} from '../dsc-core/index.js'
-import { clearPluginSecret, readPluginSecretConfigured, writePluginSecret } from './credentials.js'
+} from '../dsc-core/plugin-settings.js'
+import {
+  clearPluginSecret,
+  clearSourceCredential,
+  MAX_PLUGIN_SECRET_LENGTH,
+  readPluginSecretConfigured,
+  readSourceCredential,
+  writePluginSecret,
+  writeSourceCredential,
+} from './credentials.js'
 
 /**
  * 插件设置表面(settings:surface)的引擎侧实现。
@@ -25,6 +36,20 @@ export type SettingFieldOptions = {
   /** 选项文案; 与字段标签同一规则: labelKey 走宿主字典或 label 直给文案 */
   readonly labelKey?: string
   readonly label?: string
+}
+
+/**
+ * secret 字段到供应端点凭证库的显式映射。
+ * 固定 baseUrl 与 baseUrlFieldKey 二选一;后者指向同一份描述里的 text 字段,
+ * 保存时读取该字段当前生效值。映射只用于 settings:surface 的 secret 写入。
+ */
+export type SettingSourceCredential = {
+  /** 供应端点 id,与 provider:run 读取凭证时的 sourceId 相同 */
+  readonly sourceId: string
+  /** 固定基址;声明时按宿主策略规范化 */
+  readonly baseUrl?: string
+  /** 同份描述里的 text 字段键,保存时以它的生效值作为基址 */
+  readonly baseUrlFieldKey?: string
 }
 
 /** 单个设置字段的描述 */
@@ -49,6 +74,8 @@ export type SettingFieldDescriptor = {
   readonly pattern?: string
   /** select 的选项清单 */
   readonly options?: readonly SettingFieldOptions[]
+  /** secret 字段的供应端点凭证映射;其他类型的字段不得携带 */
+  readonly sourceCredential?: SettingSourceCredential
 }
 
 /** 一份设置表面描述 */
@@ -76,6 +103,7 @@ export type SettingDescriptorProblem =
   | 'invalid-pattern'
   | 'invalid-default'
   | 'default-forbidden'
+  | 'invalid-source-credential'
 
 /** 描述非法; register 抛出, code 是机器可判定的问题码 */
 export class PluginSettingsError extends Error {
@@ -188,7 +216,8 @@ export const checkLabel = (
  */
 export const checkSettingDescriptor = (
   descriptor: unknown,
-  hasTranslationKey: (key: string) => boolean
+  hasTranslationKey: (key: string) => boolean,
+  policy?: HttpEndpointPolicy
 ): { ok: true; descriptor: SettingDescriptor } | { ok: false; problem: SettingDescriptorProblem } => {
   if (!isRecord(descriptor) || !Array.isArray(descriptor.fields) || descriptor.fields.length === 0) {
     return { ok: false, problem: 'no-fields' }
@@ -235,10 +264,43 @@ export const checkSettingDescriptor = (
       maxLength?: number
       pattern?: string
       options?: SettingFieldOptions[]
+      sourceCredential?: SettingSourceCredential
     } = {
       key,
       type,
       ...(typeof rawField.labelKey === 'string' ? { labelKey: rawField.labelKey } : { label: (rawField.label as string).trim() }),
+    }
+    if (rawField.sourceCredential !== undefined) {
+      if (type !== 'secret' || !isRecord(rawField.sourceCredential)) {
+        return { ok: false, problem: 'invalid-source-credential' }
+      }
+      const rawMapping = rawField.sourceCredential
+      if (!isSourceId(rawMapping.sourceId)) {
+        return { ok: false, problem: 'invalid-source-credential' }
+      }
+      const hasBaseUrl = rawMapping.baseUrl !== undefined
+      const hasBaseUrlFieldKey = rawMapping.baseUrlFieldKey !== undefined
+      if (hasBaseUrl === hasBaseUrlFieldKey) {
+        return { ok: false, problem: 'invalid-source-credential' }
+      }
+      if (hasBaseUrl) {
+        const baseUrl = normalizeSourceBaseUrl(rawMapping.baseUrl, policy)
+        if (typeof rawMapping.baseUrl !== 'string' || baseUrl === null) {
+          return { ok: false, problem: 'invalid-source-credential' }
+        }
+        field.sourceCredential = { sourceId: rawMapping.sourceId, baseUrl }
+      } else {
+        if (
+          typeof rawMapping.baseUrlFieldKey !== 'string' ||
+          !SETTING_KEY_PATTERN.test(rawMapping.baseUrlFieldKey)
+        ) {
+          return { ok: false, problem: 'invalid-source-credential' }
+        }
+        field.sourceCredential = {
+          sourceId: rawMapping.sourceId,
+          baseUrlFieldKey: rawMapping.baseUrlFieldKey,
+        }
+      }
     }
     if (type === 'select') {
       const options = rawField.options
@@ -323,6 +385,16 @@ export const checkSettingDescriptor = (
       field.default = fallback as SettingValue
     }
     fields.push(field)
+  }
+  for (const field of fields) {
+    const baseUrlFieldKey = field.sourceCredential?.baseUrlFieldKey
+    if (baseUrlFieldKey === undefined) {
+      continue
+    }
+    const baseField = fields.find((item) => item.key === baseUrlFieldKey)
+    if (baseField?.type !== 'text') {
+      return { ok: false, problem: 'invalid-source-credential' }
+    }
   }
   const settled: SettingDescriptor = { fields }
   let bytes: number
@@ -493,6 +565,61 @@ const snapshotOf = (
   }
 }
 
+type ResolvedSourceCredential = {
+  readonly sourceId: string
+  readonly baseUrl: string
+}
+
+/**
+ * 解析 secret 字段映射到供应端点凭证库的键。
+ * 固定 baseUrl 与引用字段的当前生效值都按宿主策略规范化;无法解析时返回 null,
+ * 由写入口拒绝,读入口按未配置回答。baseUrl 变化后旧基址的记录不会被重新关联。
+ */
+const resolveSourceCredential = (
+  descriptor: SettingDescriptor,
+  field: SettingFieldDescriptor,
+  overrides: Record<string, unknown>,
+  policy: HttpEndpointPolicy
+): ResolvedSourceCredential | null => {
+  const mapping = field.sourceCredential
+  if (!mapping) {
+    return null
+  }
+  let raw: unknown
+  if (mapping.baseUrl !== undefined) {
+    raw = mapping.baseUrl
+  } else {
+    const baseField = descriptor.fields.find((item) => item.key === mapping.baseUrlFieldKey)
+    if (baseField?.type !== 'text') {
+      return null
+    }
+    raw = Object.hasOwn(overrides, baseField.key) ? overrides[baseField.key] : baseField.default
+  }
+  if (typeof raw !== 'string') {
+    return null
+  }
+  const baseUrl = normalizeSourceBaseUrl(raw, policy)
+  return baseUrl === null ? null : { sourceId: mapping.sourceId, baseUrl }
+}
+
+/** secret 字段是否已配置; 有映射时查供应端点凭证库, 无映射时沿用 plugin-secret 键空间 */
+const readSecretConfigured = async (
+  pluginId: string,
+  descriptor: SettingDescriptor,
+  field: SettingFieldDescriptor,
+  overrides: Record<string, unknown>,
+  policy: HttpEndpointPolicy
+): Promise<boolean> => {
+  if (!field.sourceCredential) {
+    return readPluginSecretConfigured(pluginId, field.key)
+  }
+  const target = resolveSourceCredential(descriptor, field, overrides, policy)
+  if (!target) {
+    return false
+  }
+  return (await readSourceCredential(target.sourceId, target.baseUrl, policy)).status === 'ok'
+}
+
 /**
  * 引擎门面的设置读写入口: engine.pluginSettings(pluginId) 返回这一份。
  * 读侧回答每个字段的生效值与覆盖状态; 写侧先按描述校验再落盘, secret 走凭证库。
@@ -522,10 +649,11 @@ export const pluginSettingsFacade = (pluginId: string): PluginSettingsFacade => 
       return []
     }
     const overrides = readOverrides(pluginId)
+    const policy = sourceEndpointPolicy()
     const views: SettingValueView[] = []
     for (const field of descriptor.fields) {
       if (field.type === 'secret') {
-        const configured = await readPluginSecretConfigured(pluginId, field.key)
+        const configured = await readSecretConfigured(pluginId, descriptor, field, overrides, policy)
         views.push({ key: field.key, type: field.type, overridden: false, secretConfigured: configured })
         continue
       }
@@ -538,15 +666,30 @@ export const pluginSettingsFacade = (pluginId: string): PluginSettingsFacade => 
   set: async (key, value) => {
     const descriptor = settingsDescriptor(pluginId)
     const field = descriptor?.fields.find((item) => item.key === key)
-    if (!field) {
+    if (!descriptor || !field) {
       return { ok: false, code: 'unknown-field' }
     }
     if (field.type === 'secret') {
       if (typeof value !== 'string' || value.trim() === '') {
         return { ok: false, code: 'invalid-input' }
       }
-      const before = await readPluginSecretConfigured(pluginId, key)
-      const result = await writePluginSecret(pluginId, key, value)
+      const policy = sourceEndpointPolicy()
+      let before: boolean
+      let result: { readonly ok: true } | { readonly ok: false; readonly reason: string }
+      if (field.sourceCredential) {
+        if (value.trim().length > MAX_PLUGIN_SECRET_LENGTH) {
+          return { ok: false, code: 'invalid-input' }
+        }
+        const target = resolveSourceCredential(descriptor, field, readOverrides(pluginId), policy)
+        if (!target) {
+          return { ok: false, code: 'invalid-input', detail: 'source credential base url is not available' }
+        }
+        before = (await readSourceCredential(target.sourceId, target.baseUrl, policy)).status === 'ok'
+        result = await writeSourceCredential(target.sourceId, target.baseUrl, value, policy)
+      } else {
+        before = await readPluginSecretConfigured(pluginId, key)
+        result = await writePluginSecret(pluginId, key, value)
+      }
       if (!result.ok) {
         return { ok: false, code: 'invalid-input' }
       }
@@ -577,10 +720,25 @@ export const pluginSettingsFacade = (pluginId: string): PluginSettingsFacade => 
   reset: async (key) => {
     const descriptor = settingsDescriptor(pluginId)
     const field = descriptor?.fields.find((item) => item.key === key)
-    if (!field) {
+    if (!descriptor || !field) {
       return { ok: false, code: 'unknown-field' }
     }
     if (field.type === 'secret') {
+      if (field.sourceCredential) {
+        const policy = sourceEndpointPolicy()
+        const target = resolveSourceCredential(descriptor, field, readOverrides(pluginId), policy)
+        if (!target) {
+          return { ok: false, code: 'invalid-input', detail: 'source credential base url is not available' }
+        }
+        const before = (await readSourceCredential(target.sourceId, target.baseUrl, policy)).status === 'ok'
+        await clearSourceCredential(target.sourceId, target.baseUrl, policy)
+        if (before) {
+          announceSettingsChange(pluginId, [
+            { key, kind: 'reset', overridden: false, secretConfigured: false },
+          ])
+        }
+        return { ok: true }
+      }
       const before = await readPluginSecretConfigured(pluginId, key)
       await clearPluginSecret(pluginId, key)
       if (before) {
@@ -611,9 +769,34 @@ export const pluginSettingsFacade = (pluginId: string): PluginSettingsFacade => 
       return
     }
     const overrides = readOverrides(pluginId)
+    const policy = sourceEndpointPolicy()
+    // 先按重置前的覆盖值解析全部映射: 删除 baseUrl 覆盖后, 其后的 secret 仍要清理旧基址的记录
+    const mappedTargets = new Map<string, ResolvedSourceCredential | null>()
+    for (const field of descriptor.fields) {
+      if (field.type === 'secret' && field.sourceCredential) {
+        mappedTargets.set(field.key, resolveSourceCredential(descriptor, field, overrides, policy))
+      }
+    }
     const changes: SettingsFieldChange[] = []
     for (const field of descriptor.fields) {
       if (field.type === 'secret') {
+        if (field.sourceCredential) {
+          const target = mappedTargets.get(field.key) ?? null
+          if (!target) {
+            continue
+          }
+          const before = (await readSourceCredential(target.sourceId, target.baseUrl, policy)).status === 'ok'
+          await clearSourceCredential(target.sourceId, target.baseUrl, policy)
+          if (before) {
+            changes.push({
+              key: field.key,
+              kind: 'reset',
+              overridden: false,
+              secretConfigured: false,
+            })
+          }
+          continue
+        }
         const before = await readPluginSecretConfigured(pluginId, field.key)
         await clearPluginSecret(pluginId, field.key)
         if (before) {
@@ -676,12 +859,13 @@ export const pluginSettingOverridesForPlugin = async (
     return {}
   }
   const overrides = readOverrides(pluginId)
+  const policy = sourceEndpointPolicy()
   const states: Record<string, SettingOverride> = {}
   for (const field of descriptor.fields) {
     if (field.type === 'secret') {
       states[field.key] = {
         overridden: false,
-        secretConfigured: await readPluginSecretConfigured(pluginId, field.key),
+        secretConfigured: await readSecretConfigured(pluginId, descriptor, field, overrides, policy),
       }
       continue
     }

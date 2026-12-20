@@ -73,7 +73,7 @@ const SECRET_SOURCE_PREFIX = 'plugin-secret:'
 /** 秘密值占位基址; 键结构要求成对, 秘密通道不使用基址, 恒为空串 */
 const SECRET_BASE_URL = ''
 /** 单个秘密值长度上限 */
-const MAX_SECRET_LENGTH = 4096
+export const MAX_PLUGIN_SECRET_LENGTH = 4096
 
 const secretSourceId = (pluginId: string, fieldKey: string): string =>
   SECRET_SOURCE_PREFIX + pluginId + ':' + fieldKey
@@ -102,7 +102,7 @@ export const writePluginSecret = async (
   if (trimmed === '') {
     return { ok: false, reason: 'secret value is empty' }
   }
-  if (trimmed.length > MAX_SECRET_LENGTH) {
+  if (trimmed.length > MAX_PLUGIN_SECRET_LENGTH) {
     return { ok: false, reason: 'secret value is too long' }
   }
   memory.set(mirrorKey(secretSourceId(pluginId, fieldKey), SECRET_BASE_URL), {
@@ -300,6 +300,31 @@ export const readSourceCredential = async (
   } catch (error) {
     degraded = true
     return readFromMemory(sourceId, normalized, `source credential read failed: ${describe(error)}`)
+  }
+}
+
+/**
+ * 清除某个端点基址对应的凭证; 只删这一个键, 不碰同端点其它基址的记录, 也不碰 plugin-secret 键空间。
+ * 记录不存在或基址不合法时按无操作处理。
+ */
+export const clearSourceCredential = async (
+  sourceId: string,
+  baseUrl: string,
+  policy?: HttpEndpointPolicy
+): Promise<void> => {
+  const normalized = normalizeSourceBaseUrl(baseUrl, policy)
+  if (!isSourceId(sourceId) || normalized === null) {
+    return
+  }
+  memory.delete(mirrorKey(sourceId, normalized))
+  const db = await openCredentialDB()
+  if (!db) {
+    return
+  }
+  try {
+    await db.delete(STORE, [sourceId, normalized])
+  } catch {
+    degraded = true
   }
 }
 
