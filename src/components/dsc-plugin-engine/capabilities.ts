@@ -43,7 +43,13 @@ import {
   type PluginAsset,
 } from './assetDownload.js'
 import { isBuiltinPlugin, isTrustedSourcePlugin, type PluginRecord } from './registry.js'
-import { PluginSourceError, forgetSource, selectedSource, type SourceConflict } from './sources.js'
+import {
+  PluginSourceError,
+  forgetSource,
+  selectedSource,
+  sourceOwner,
+  type SourceConflict,
+} from './sources.js'
 import type {
   AssetsCapability,
   CallOptions,
@@ -321,13 +327,16 @@ export const createPluginContext = ({
   })
 
   /**
-   * 按端点执行的三个依赖。
-   * 端点选择只看注册表(调用方给出 sourceId 时按 id 查, 否则取该能力的第一个端点), 与凭证是否已填无关:
+   * 按端点执行的依赖。
+   * 端点选择只看注册表(调用方给出 sourceId 时按 id 查, 否则取该能力的第一个端点), 与凭证是否已填无关;
+   * 显式 sourceId 的归属由 runProviderCapability 按 callerId 与 sourceOwner 核对, 只允许本插件当前生效拥有的端点:
    * 缺凭证时按 credential-missing 报错, 而不是悄悄换到下一个端点;
    * 执行仍签 source:run 票据, 凭证由引擎在这一步读出, 插件侧拿不到。
    */
   const providerDeps: ProviderRunDeps = {
     selectedSource,
+    callerId: manifest.id,
+    sourceOwner,
     // 凭证与端点基址绑定, 基址的放行策略与声明期同源, 否则开关打开后仍读不到局域网端点的 Key
     readCredential: (sourceId, baseUrl) =>
       readSourceCredential(sourceId, baseUrl, sourceEndpointPolicy()),

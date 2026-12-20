@@ -103,11 +103,11 @@ core 原本只按「插件能力」执行，识别的是数据形状（会话、
 
 ### 执行链路：从插件调用到回流
 
-插件侧只有一个入口 `context.provider.run(capability, payload, options?)`，清单需要申请 `provider:run`；`options` 可带 `signal` 与 `sourceId`（本次执行的已注册端点 id，缺省取该能力的第一个端点）。引擎侧把它拆成四段，每段的归属都是确定的：
+插件侧只有一个入口 `context.provider.run(capability, payload, options?)`，清单需要申请 `provider:run`；`options` 可带 `signal` 与 `sourceId`（本次执行的已注册端点 id，给出时必须由调用插件当前生效拥有，缺省取该能力的全局第一个端点）。引擎侧把它拆成四段，每段的归属都是确定的：
 
 | 段 | 归属 | 做的事 | 能给出的错误码 |
 |:---:|:---:|:---:|:---:|
-| 选端点 | 引擎（`sources.ts`） | 未给 `options.sourceId` 时取该能力在注册表里的第一个端点；给出时按 id 取已注册端点，只影响本次调用 | `capability-unavailable` |
+| 选端点与归属 | 引擎（`sources.ts`、`providerRun.ts`） | 未给 `options.sourceId` 时取该能力在注册表里的第一个端点（全局首端点，保持历史兼容）；给出时按 id 取已注册端点并要求调用插件是 `sourceOwner(id)` 的当前生效声明方，只影响本次调用 | `capability-unavailable` |
 | 读凭证 | 引擎（`credentials.ts`） | 按「端点 id + 规范化后的基址」读取，读到 `stale` 直接拒绝 | `credential-missing`、`credential-stale` |
 | 执行 | core（`source:run`） | 校验描述是否声明该能力、规范化基址，再按 `format` 分派 Anthropic Messages 或 OpenAI Chat Completions 的请求组装与回流解析 | `capability-unavailable`、`endpoint-unreachable`、`protocol-error` |
 | 归类 | 引擎（`providerRun.ts`） | 把 core 与协议层的失败折成插件可判定的错误码，原文留在 `detail` | `credential-rejected`、`protocol-error` |
@@ -115,9 +115,9 @@ core 原本只按「插件能力」执行，识别的是数据形状（会话、
 四处取舍：
 
 - 选端点先于读凭证。端点选择只看注册表，与凭证是否已填无关；缺凭证时报 `credential-missing`，不换到下一个端点——静默换端点会让「请求打到了哪里」变成隐式状态。
-- 缺省仍取第一个端点，调用方可显式选择。未给 `options.sourceId` 时注册表按声明顺序入表，同一序列下选中结果稳定；给出 `sourceId` 时只按 id 取已注册端点，不改变声明顺序与 `engine.sourceRegistry()` 视图。id 不在注册表里按 `capability-unavailable` 拒绝，错误对象的 `sourceId` 为 `null`；端点存在但未声明本次能力同样按 `capability-unavailable` 拒绝，`sourceId` 为该端点 id。两种失败都不读凭证、不执行、不回退。界面级默认选择尚未落地，届时只需决定缺省传哪个 `sourceId`。
+- 缺省仍取全局第一个端点，显式选择必须由调用方当前生效拥有。未给 `options.sourceId` 时注册表按声明顺序入表，同一序列下选中结果稳定，不核对声明方；给出 `sourceId` 时只可选调用插件当前生效拥有的已注册端点（`sourceOwner(sourceId) === manifest.id`，只登记在 `owners` 里的同定义后声明方与冲突落败方不算），不改变声明顺序与 `engine.sourceRegistry()` 视图。id 不在注册表里按 `capability-unavailable` 拒绝，错误对象的 `sourceId` 为 `null`；id 存在但当前生效声明方不是调用插件，同样按 `capability-unavailable` 拒绝，`sourceId` 保留该 id，`detail` 说明调用方不是当前所有者；id 由调用方当前生效拥有但未声明本次能力仍按原语义 `capability-unavailable` 拒绝，`sourceId` 为该端点 id。这些失败都不读凭证、不执行、不回退。界面级默认选择尚未落地，届时只需决定缺省传哪个 `sourceId`。
 - 未接通的能力先拒后读。`text.generate` 与 `models.list` 之外的七项在选端点与读凭证之前就按 `capability-unimplemented` 拒绝，不触碰用户的 Key，也不发请求。
-- 选中的端点是全局的。缺省首端点与显式 `options.sourceId` 都只认注册表，不区分由哪个插件声明：任何拿到 `provider:run` 的插件都能在别的插件声明的端点上发起调用，用的是用户为那个端点填的 Key。显式选择把「这次用哪个端点」交给调用方，但没有收紧归属；「可选集合按插件限定」与用户级默认选择仍未落地，否则归属问题会随端点数量增长而放大。
+- 归属只收紧了显式 `options.sourceId`。显式选择必须由调用插件当前生效拥有；未给 `options.sourceId` 的缺省首端点仍只认注册表，是全局的，不区分声明方：任何拿到 `provider:run` 的插件仍可能在别的插件声明的首端点上发起调用，用的是用户为那个端点填的 Key。「可选集合按插件限定」与用户级默认选择仍未落地。
 
 回流是惰性的：`text.generate` 的调用立刻返回一个事件流，鉴权与网络失败发生在第一次迭代，因此错误归类必须覆盖迭代期，而不只是包住调用本身；`models.list` 一次性返回，失败在调用时抛出。两者共用同一张错误码表：
 
@@ -126,12 +126,12 @@ core 原本只按「插件能力」执行，识别的是数据形状（会话、
 | `credential-missing` | 没有该「端点 id + 基址」的凭证记录，或凭证存储读不出来 | 凭证存储的读取结论，或 core 的凭证拒绝 |
 | `credential-stale` | 同一端点 id 存在别的基址的记录，端点换过主机 | 凭证存储的读取结论 |
 | `credential-rejected` | 端点以 401 或 403 拒绝凭证 | 协议层状态码 |
-| `capability-unavailable` | 没有端点提供该能力，选中的端点未声明它，或 `sourceId` 不在注册表里 | 注册表，或 core 的能力判定 |
+| `capability-unavailable` | 没有端点提供该能力，选中的端点未声明它，`sourceId` 不在注册表里，或显式 `sourceId` 的当前生效声明方不是调用插件 | 注册表与归属核对，或 core 的能力判定 |
 | `capability-unimplemented` | 端点声明了该能力，本版尚未接通 | 引擎的能力落地表，或 core 的 `unsupported` |
 | `endpoint-unreachable` | 请求没有拿到响应：网络层失败，或端点基址不可用 | 协议层的网络失败，或 core 的基址判定 |
 | `protocol-error` | 拿到响应但不符合协议：非 2xx、非流式响应、JSON 不合法、流提前结束 | 协议层的其余失败，以及无法归类的失败 |
 
-失败不吞：每一次失败都抛 `PluginProviderRunError`，`code` 是判定依据，`detail` 保留原文，`capability` 与 `sourceId` 标明是哪条调用；凭证不进错误、结果与回流事件。`credential-rejected` 单列一码而不并入 `credential-missing`：前者要用户核对 Key，后者要用户先填 Key。
+失败不吞：每一次失败都抛 `PluginProviderRunError`，`code` 是判定依据，`detail` 保留原文，`capability` 与 `sourceId` 标明是哪条调用（显式 `sourceId` 存在但归属不符时保留该 id）；凭证不进错误、结果与回流事件。`credential-rejected` 单列一码而不并入 `credential-missing`：前者要用户核对 Key，后者要用户先填 Key。
 
 ### 未决期：先声明的那份临时生效
 

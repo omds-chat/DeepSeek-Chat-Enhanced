@@ -34,7 +34,7 @@ export type ProviderRunErrorCode =
   | 'credential-stale'
   /** 端点拒绝了凭证: 401 或 403 */
   | 'credential-rejected'
-  /** 没有端点提供这项能力, 选中的端点未声明这项能力, 或 sourceId 不在注册表里 */
+  /** 没有端点提供这项能力, 选中的端点未声明这项能力, sourceId 不在注册表里, 或显式 sourceId 不属于调用方当前生效拥有的端点 */
   | 'capability-unavailable'
   /** 端点声明了这项能力, 本版尚未接通执行 */
   | 'capability-unimplemented'
@@ -86,7 +86,7 @@ export type ProviderStreamResult = {
 /** 一次执行的选项: 取消信号与可选的执行端点选择 */
 export type ProviderRunOptions = {
   readonly signal?: AbortSignal
-  /** 已注册端点的 id; 缺省时取该能力在注册表里的第一个端点 */
+  /** 调用方当前生效拥有的端点 id; 缺省时取该能力在注册表里的第一个端点 */
   readonly sourceId?: string
 }
 
@@ -106,15 +106,20 @@ export type ProviderRunPayload =
   | CorePendingSourcePayload
 
 /**
- * 执行链路的三个依赖。
- * selectedSource 只查注册表, 不读凭证; 凭证与执行分开注入, 使夹具能逐段替换。
+ * 执行链路的五个依赖。
+ * selectedSource 只查注册表, 不读凭证; callerId 与 sourceOwner 用于核对显式 sourceId 的当前归属;
+ * 凭证与执行分开注入, 使夹具能逐段替换。
  */
 export type ProviderRunDeps = {
   /**
-   * 按本次能力选出执行端点: 给出 sourceId 时按 id 取已注册端点, 是否声明能力留给执行层判定;
+   * 按本次能力选出执行端点: 给出 sourceId 时按 id 取已注册端点, 归属与是否声明能力留给执行层判定;
    * 未给出时取该能力在注册表里的第一个端点; 找不到返回 undefined。
    */
   selectedSource(capability: SourceCapabilityId, sourceId?: string): CoreSourceDescriptor | undefined
+  /** 调用方插件 id; 显式 sourceId 必须由它当前生效拥有 */
+  callerId: string
+  /** 端点 id 当前生效的声明方; 未注册时返回 undefined */
+  sourceOwner(id: string): string | undefined
   /** 读取「端点 id + 基址」对应的凭证; 由引擎的执行路径提供 */
   readCredential(sourceId: string, baseUrl: string): Promise<ReadCredentialResult>
   /** core 的执行入口, 通常包一层 source:run 票据 */
@@ -250,7 +255,8 @@ const classifyStream = async function* (
 
 /**
  * 按当前选中的端点执行一次能力调用。
- * options.sourceId 给出时选该 id 的已注册端点; 未给出时取该能力在注册表里的第一个端点。
+ * options.sourceId 给出时选该 id 的已注册端点, 并要求调用方是它当前生效的声明方;
+ * 未给出时保持旧口径, 取该能力在注册表里的第一个端点。
  * 顺序是先判能力再读凭证: 本版未接通的能力不该碰到用户的 Key。
  * 失败一律抛 PluginProviderRunError, 不返回空结果, 调用方据 code 区分原因。
  */
@@ -279,6 +285,19 @@ export const runProviderCapability = async (
         : 'no registered endpoint has id ' + sourceId,
       null
     )
+  }
+  if (sourceId !== undefined) {
+    const owner = deps.sourceOwner(source.id)
+    if (owner !== deps.callerId) {
+      throw new PluginProviderRunError(
+        'capability-unavailable',
+        capability,
+        owner === undefined
+          ? 'source ' + source.id + ' is not currently owned by the calling plugin ' + deps.callerId
+          : 'source ' + source.id + ' is currently owned by ' + owner + ', not by the calling plugin ' + deps.callerId,
+        source.id
+      )
+    }
   }
   if (!source.capabilities.includes(capability)) {
     throw new PluginProviderRunError(

@@ -196,7 +196,7 @@ export const activate = async (context) => {
 
 声明只是把端点交给宿主;要让宿主在自己的端点上执行一次调用,清单还要申请 `provider:run`,然后在激活后用 `context.provider.run(capability, payload, options?)` 发起。两条能力分开的原因:声明是交描述,执行会花用户填的 Key 与端点额度,授权单位不该相同。
 
-端点的选择权在宿主:调用时可在 `options.sourceId` 指定一个已注册端点,未给时取注册表里该能力的第一个端点;插件不能自行改地址或读取凭证,引擎按选中的端点读出 Key,连同描述与载荷交给内核,插件只拿到回流事件或结果。指定的 id 不在注册表里、或该端点未声明本次能力时按 `capability-unavailable` 拒绝,不回退到其它端点。
+端点的选择权在宿主:调用时可在 `options.sourceId` 显式指定一个已注册端点,但该 id 必须由调用插件当前生效拥有(`sourceOwner(sourceId)` 等于调用插件的 `manifest.id`;只登记在同 id 的 `owners` 里、定义一致的后声明方与冲突落败方不算),否则按 `capability-unavailable` 拒绝且不回退到其它端点。未给 `options.sourceId` 时仍取注册表里该能力的第一个端点,保持历史兼容,不核对声明方。插件不能自行改地址或读取凭证,引擎按选中的端点读出 Key,连同描述与载荷交给内核,插件只拿到回流事件或结果。指定的 id 不在注册表里(错误对象的 `sourceId` 为 `null`)、当前生效声明方不是调用插件(`sourceId` 保留该 id)、或该端点由调用方当前生效拥有但未声明本次能力时,均按 `capability-unavailable` 拒绝,不回退到其它端点。
 
 ```js
 export const manifest = {
@@ -250,7 +250,7 @@ export const models = async (context) => {
 | `credential-missing` | 还没有该「端点 id + 基址」的凭证,或凭证存储读不出来 |
 | `credential-stale` | 端点换过主机,旧凭证不能复用 |
 | `credential-rejected` | 端点以 401 或 403 拒绝凭证 |
-| `capability-unavailable` | 没有端点提供该能力,或选中的端点未声明它 |
+| `capability-unavailable` | 没有端点提供该能力,选中的端点未声明它,指定了不存在的 `sourceId`,或显式 `sourceId` 不属于调用方当前生效拥有的端点 |
 | `capability-unimplemented` | 端点声明了该能力,本版尚未接通 |
 | `endpoint-unreachable` | 请求没有拿到响应:网络层失败或基址不可用 |
 | `protocol-error` | 拿到响应但不符合协议 |

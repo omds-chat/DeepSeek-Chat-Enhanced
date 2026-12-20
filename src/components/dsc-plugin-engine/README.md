@@ -449,9 +449,9 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | 能力 | `provider:source`、`provider:run` | 前者管声明、后者管执行；未申请时调用对应成员抛 `PluginCapabilityError` |
 | 注册接口 | `context.provider.registerSource(descriptor)` | 登记一份端点描述；只登记，不执行，不发起网络请求；同一插件对同 id 的再次登记替换自己的旧定义 |
 | 注销接口 | `context.provider.unregisterSource(id)` | 同步撤销本插件自己的该 id 声明，只删自己的条目，不占 `provider:source` 限流名额；id 未声明时无操作 |
-| 注册表 | `sources.ts` | 合并全部插件的声明，能力清单按端点 id 取并集；`selectedSource` 未给 `sourceId` 时给出该能力的第一个端点，给出时按 id 取已注册端点 |
+| 注册表 | `sources.ts` | 合并全部插件的声明，能力清单按端点 id 取并集；`selectedSource` 未给 `sourceId` 时给出该能力的第一个端点，给出时按 id 取已注册端点；显式选择的归属由执行入口按 `sourceOwner` 核对 |
 | 凭证 | `credentials.ts` | 按「端点 id + 规范化后的基址」存 IndexedDB，执行时读取；带 `sourceCredential` 映射的设置 secret 由宿主写侧保存到同一凭证库；不从引擎门面导出 |
-| 执行入口 | `context.provider.run(capability, payload, options?)` | 清单申请 `provider:run` 后可用；`options.sourceId` 指定本次执行端点，缺省取该能力的第一个端点；引擎读凭证，失败按错误码抛出 |
+| 执行入口 | `context.provider.run(capability, payload, options?)` | 清单申请 `provider:run` 后可用；`options.sourceId` 只可选调用插件当前生效拥有的端点，否则按 `capability-unavailable` 拒绝；未给时取该能力的全局第一个端点；引擎读凭证，失败按错误码抛出 |
 | 执行 | `dsc-core` 的 `source:run` | 引擎专用标识，插件不可达；按能力标识分派 |
 
 端点描述的字段：
@@ -486,9 +486,9 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 
 `SourceConflict` 带端点 id、冲突字段、临时生效与被拒绝的两份描述，以及双方的插件 id。定义比对只看 `format`、规范化后的 `baseUrl` 与 `endpoints` 三项：这三项决定请求发到哪里、按什么协议组装；`label` 只是展示名，差异不算冲突，展示名取先声明方；能力清单按并集合并，也不参与判定。同一插件的同 id 新定义替换旧条目，旧条目不再留在声明里；其他插件此前追加的冲突声明仍保留，首声明方更新定义后冲突仍可见，并改按新定义判定。
 
-未决期先声明的那份临时生效，代价写在文档里而不是藏起来：后声明方的插件会看到 id 在表里，但执行期只认先声明方的基址；冲突方声明的能力不进能力矩阵；冲突只体现在注册表视图与引擎日志里，界面必须主动展示；先声明方退出后，下一份声明重新成为唯一定义。`owners` 把冲突方也记进去，因此「谁还声明过这个 id」在冲突期也查得到。
+未决期先声明的那份临时生效，代价写在文档里而不是藏起来：后声明方的插件会看到 id 在表里，但该 id 的执行定义只认先声明方的基址，后声明方显式指定该 id 也会因不是当前生效 owner 被拒；冲突方声明的能力不进能力矩阵；冲突只体现在注册表视图与引擎日志里，界面必须主动展示；先声明方退出后，下一份声明重新成为唯一定义。`owners` 把冲突方也记进去，因此「谁还声明过这个 id」在冲突期也查得到。
 
-引擎内部以导出的 `sourceOwner(id)` 查询该 id 当前生效的声明方，返回值是合并结果里的 kept owner，不包含只登记在 `owners` 里的同定义后声明方与冲突落败方；设置凭证映射的归属校验用这个口径。
+引擎内部以导出的 `sourceOwner(id)` 查询该 id 当前生效的声明方，返回值是合并结果里的 kept owner，不包含只登记在 `owners` 里的同定义后声明方与冲突落败方；设置凭证映射的归属校验与 `provider.run` 显式 `sourceId` 的归属校验共用这个口径。
 
 `engine.sourceRegistry()` 返回合并后的端点描述、端点 id 到声明方的 `owners`、能力矩阵与冲突列表，供设置界面展示。能力矩阵对九个端点能力逐项给出提供它的端点 id，没有端点提供时为空数组。`context.provider.unregisterSource(id)` 只撤销本插件自己的该 id 声明，其他声明方仍保留，首声明方退出后下一份声明重新成为唯一定义。停用或卸载插件时撤销该插件的全部声明。
 
@@ -520,16 +520,16 @@ export const activate = (context) => {
 
 ### 按端点执行
 
-`context.provider.run(capability, payload, options?)` 是插件侧唯一的执行入口，清单要另外申请 `provider:run`。两条能力分开：`provider:source` 管「能不能声明」，`provider:run` 管「能不能在自己的端点上发起一次调用」。`options` 可带 `signal`（取消）与 `sourceId`（显式指定已注册端点）。执行链路固定四段：
+`context.provider.run(capability, payload, options?)` 是插件侧唯一的执行入口，清单要另外申请 `provider:run`。两条能力分开：`provider:source` 管「能不能声明」，`provider:run` 管「能不能发起一次调用」；显式 `sourceId` 只能选本插件当前生效拥有的端点。`options` 可带 `signal`（取消）与 `sourceId`（显式指定调用插件当前生效拥有的已注册端点）。执行链路固定四段：
 
 | 步骤 | 位置 | 做的事 |
 |:---:|:---:|:---:|
-| 选端点 | `sources.ts` 的 `selectedSource` | 未给 `options.sourceId` 时取该能力在注册表里的第一个端点；给出时取该 id 的已注册端点，不回退 |
+| 选端点与归属 | `sources.ts` 的 `selectedSource` 与 `providerRun.ts` | 未给 `options.sourceId` 时取该能力在注册表里的第一个端点（全局首端点，保持历史兼容）；给出时取该 id 的已注册端点并要求调用插件是它当前生效的声明方（`sourceOwner(id) === manifest.id`），不回退 |
 | 读凭证 | `credentials.ts` 的 `readSourceCredential` | 按「端点 id + 规范化后的基址」读取，基址按宿主的局域网 http 开关规范化，读到 `stale` 直接拒绝 |
 | 执行 | `dsc-core` 的 `source:run` | 带描述、能力标识、载荷与凭证调用一次；凭证只用于这一次 |
 | 归类 | `providerRun.ts` | 回流原样透传；失败换成可判定的错误码再抛出 |
 
-选端点只看注册表，与凭证是否已填无关：缺凭证按 `credential-missing` 报错，不会悄悄换到下一个端点。未给 `options.sourceId` 时保持原口径，取该能力在注册表里的第一个端点：端点按声明顺序入表，同一声明序列下选中的端点稳定可复现；冲突期由先声明的那份继续生效，选中结果与 `engine.sourceRegistry()` 看到的一致。给出 `options.sourceId` 时按 id 取已注册端点，只影响本次调用，不改变声明顺序，也不回退到其它端点：该 id 不在注册表里按 `capability-unavailable` 拒绝（错误对象的 `sourceId` 为 `null`），该端点存在但未声明本次能力同样按 `capability-unavailable` 拒绝（错误对象的 `sourceId` 为该端点 id）。界面级默认选择尚未落地；届时只需决定缺省时传哪个 `sourceId`，调用形态不变。
+选端点只看注册表，与凭证是否已填无关：缺凭证按 `credential-missing` 报错，不会悄悄换到下一个端点。未给 `options.sourceId` 时保持历史口径，取该能力在注册表里的第一个端点：端点按声明顺序入表，同一声明序列下选中的端点稳定可复现，不核对它由哪个插件声明；冲突期由先声明的那份继续生效，选中结果与 `engine.sourceRegistry()` 看到的一致。给出 `options.sourceId` 时只可选调用插件当前生效拥有的端点：要求 `sourceOwner(sourceId)` 等于调用插件的 `manifest.id`（只登记在 `owners` 里的同定义后声明方与冲突落败方不算），只影响本次调用，不改变声明顺序，也不回退到其它端点。该 id 不在注册表里按 `capability-unavailable` 拒绝（错误对象的 `sourceId` 为 `null`）；该 id 存在但当前生效声明方不是调用插件，同样按 `capability-unavailable` 拒绝（错误对象的 `sourceId` 为该 id，`detail` 说明调用方不是当前所有者）；该 id 由调用插件当前生效拥有但未声明本次能力，仍按原语义 `capability-unavailable` 拒绝（`sourceId` 为该端点 id，`detail` 指出未声明能力）。这些失败都不读凭证、不执行、不回退。界面级默认选择尚未落地；届时只需决定缺省时传哪个 `sourceId`，调用形态不变。
 
 本版只接通 `text.generate` 与 `models.list`：其余七项能力在执行前就拒绝，既不读凭证也不发请求。返回形态按能力区分：
 
@@ -545,12 +545,12 @@ export const activate = (context) => {
 | `credential-missing` | 没有该「端点 id + 基址」的凭证记录，或凭证存储读不出来 | 提示用户填写凭证后重试 |
 | `credential-stale` | 同一端点 id 存在别的基址的记录，端点换过主机 | 要求用户重新填写，不能复用旧 Key |
 | `credential-rejected` | 端点以 401 或 403 拒绝凭证 | 提示用户核对凭证 |
-| `capability-unavailable` | 没有端点提供该能力，选中的端点未声明它，或 `options.sourceId` 不在注册表里 | 检查端点声明、注册表视图与 `sourceId` |
+| `capability-unavailable` | 没有端点提供该能力，选中的端点未声明它，`options.sourceId` 不在注册表里，或显式 `sourceId` 的当前生效声明方不是调用插件 | 检查端点声明、注册表视图、`sourceId` 与归属 |
 | `capability-unimplemented` | 端点声明了该能力，本版尚未接通 | 重试没有意义，只能等内核落地 |
 | `endpoint-unreachable` | 请求没有拿到响应：网络层失败，或端点基址不可用 | 提示网络或端点地址问题，可重试 |
 | `protocol-error` | 拿到响应但不符合协议：非 2xx、非流式响应、JSON 不合法、流提前结束 | 视为端点实现问题，按 `detail` 排查 |
 
-错误对象另带 `capability` 与 `sourceId`（还没选出端点时为 `null`，未知的 `sourceId` 也归此类）。凭证既不出现在错误里，也不出现在结果或回流事件里。引擎不为这类失败弹宿主提示：失败已经交给调用方，由插件自己决定提示还是降级。
+错误对象另带 `capability` 与 `sourceId`（还没选出端点时为 `null`，未知的 `sourceId` 也归此类；显式 `sourceId` 存在但归属不符时保留该 id）。凭证既不出现在错误里，也不出现在结果或回流事件里。引擎不为这类失败弹宿主提示：失败已经交给调用方，由插件自己决定提示还是降级。
 
 示例：在上一节的声明之上申请 `provider:run`，再消费回流。
 
@@ -602,7 +602,7 @@ export const generate = async (context) => {
 
 // 一次性结果同理：载荷为空对象，返回的 kind 为 models
 export const listModels = async (context) => {
-  // options.sourceId 指定本次执行端点；不传时取该能力的第一个端点
+  // options.sourceId 只可指定本插件当前生效拥有的端点；不传时取该能力的全局第一个端点
   const result = await context.provider.run('models.list', {}, { sourceId: 'demo-deepseek' })
   if (result.kind === 'models') {
     context.log(result.models.map((model) => model.id).join(','))
@@ -610,14 +610,14 @@ export const listModels = async (context) => {
 }
 ```
 
-限流 10 次 / 10 秒，单次超时 15 秒。超时只覆盖「建立调用」这一段：`text.generate` 的回流在调用返回后惰性产出，占的是调用方的迭代时间，不占这个预算；要中断就在 `options.signal` 上取消。`options.sourceId` 只决定本次选哪个已注册端点，不改变限流与超时口径。
+限流 10 次 / 10 秒，单次超时 15 秒。超时只覆盖「建立调用」这一段：`text.generate` 的回流在调用返回后惰性产出，占的是调用方的迭代时间，不占这个预算；要中断就在 `options.signal` 上取消。`options.sourceId` 只决定本次在调用方当前生效拥有的端点中选哪个，不改变限流与超时口径；未给时仍取全局第一个端点。
 
 后续计划：
 
-- 界面级端点选择交给用户。调用方已可在 `options.sourceId` 显式指定本次执行端点，未指定时仍取该能力的第一个端点；界面记录「某项能力默认用哪个端点」并把这份默认交给调用方尚未落地。
-- 端点归属尚未收紧。缺省首端点与显式 `sourceId` 都只认注册表，是全局的：拿到 `provider:run` 的插件可以在别的插件声明的端点上发起调用，用的是用户为那个端点填的 Key。显式选择不解决归属，仍需决定「可选集合按插件限定」还是由用户在界面上明确「这次用哪个端点」。
+- 界面级端点选择交给用户。调用方已可在 `options.sourceId` 显式指定自己当前生效拥有的端点，未指定时仍取该能力的全局第一个端点；界面记录「某项能力默认用哪个端点」并把这份默认交给调用方尚未落地。
+- 端点归属只收紧了显式 `sourceId`。显式选择必须由调用插件当前生效拥有；未给 `sourceId` 的缺省首端点仍只认注册表，是全局的：拿到 `provider:run` 的插件仍可能在别的插件声明的首端点上发起调用，用的是用户为那个端点填的 Key。「可选集合按插件限定」与用户级默认选择仍未落地。
 - 其余七项能力的接通顺序与 `dsc-core` 的落地顺序一致：先在内核补齐载荷与回流解析，再放开 `provider:run` 的判定，插件不需要改调用形态。
-- 失败回退尚未决定。当前不做静默换端点：显式 `sourceId` 找不到或未声明能力时直接拒绝，缺省选中的端点缺凭证时也不换端点；插件声明了某个端点，就应该知道请求打到了哪里，自动回退会让「谁在生效」重新变成隐式状态。
+- 失败回退尚未决定。当前不做静默换端点：显式 `sourceId` 找不到、当前生效方不是调用方或未声明能力时直接拒绝，缺省选中的端点缺凭证时也不换端点；插件声明了某个端点，就应该知道请求打到了哪里，自动回退会让「谁在生效」重新变成隐式状态。
 
 ### 持久化与启动恢复
 
