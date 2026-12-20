@@ -117,6 +117,7 @@ export const PluginSettingsDetail = ({
                       label={settingFieldLabel(field, t)}
                       onSwitchChange={(value) => model.change(field.key, value, field)}
                       onTextChange={(value) => model.change(field.key, value, field)}
+                      onSecretChange={(value) => model.changeSecret(field.key, value)}
                       onSelectChange={(value) => model.change(field.key, value, field)}
                       onReset={() => model.resetField(field)}
                       onSecretReset={() => {

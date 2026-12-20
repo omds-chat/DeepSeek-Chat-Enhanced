@@ -245,6 +245,7 @@ export const PluginPageBlocks = ({
                     label={settingFieldLabel(field, t)}
                     onSwitchChange={(value) => formModel.change(field.key, value, field)}
                     onTextChange={(value) => formModel.change(field.key, value, field)}
+                    onSecretChange={(value) => formModel.changeSecret(field.key, value)}
                     onSelectChange={(value) => formModel.change(field.key, value, field)}
                     onReset={() => formModel.resetField(field)}
                     onSecretReset={() => undefined}

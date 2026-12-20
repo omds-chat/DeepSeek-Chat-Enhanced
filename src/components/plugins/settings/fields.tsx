@@ -67,6 +67,7 @@ export const SettingsFieldRow = ({
   secret,
   onSwitchChange,
   onTextChange,
+  onSecretChange,
   onSelectChange,
   onReset,
   onSecretReset,
@@ -79,6 +80,7 @@ export const SettingsFieldRow = ({
   secret: SecretFieldState | null
   onSwitchChange: (value: boolean) => void
   onTextChange: (value: string) => void
+  onSecretChange: (value: string) => void
   onSelectChange: (value: string) => void
   onReset: () => void
   onSecretReset: () => void
@@ -130,7 +132,7 @@ export const SettingsFieldRow = ({
               secret?.configured ? t('pluginSettingsSecretPlaceholder') : undefined
             }
             ariaLabel={label}
-            onChange={onTextChange}
+            onChange={onSecretChange}
           />
         ) : (
           <InputControl
