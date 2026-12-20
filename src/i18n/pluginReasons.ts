@@ -40,7 +40,7 @@ export const pluginReasonText = (reason: string, detail?: string): string => {
   const separator = reason.indexOf(':')
   const code = separator === -1 ? reason : reason.slice(0, separator)
   const arg = separator === -1 ? '' : reason.slice(separator + 1)
-  const spec = REASONS[code]
+  const spec = Object.hasOwn(REASONS, code) ? REASONS[code] : undefined
   if (!spec) {
     return translate('pluginReasonUnknown')
   }
