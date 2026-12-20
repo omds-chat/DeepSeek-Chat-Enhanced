@@ -99,6 +99,8 @@ const {
   useUploads,
   validateFiles,
 } = await import('../attachments.js')
+const { useSettings } = await import('../settings.js')
+const originalApiKey = useSettings.getState().apiKey
 
 const fileOf = (name: string, type = 'text/plain', content = 'hello'): File =>
   new File([content], name, { type })
@@ -175,6 +177,25 @@ const waitForUploadTask = async (id: string, status: UploadTask['status']): Prom
   throw new Error(`upload task ${id} did not reach ${status}`)
 }
 
+const pendingResponse = (signal: AbortSignal | null | undefined): Promise<Response> =>
+  new Promise<Response>((_resolve, reject) => {
+    const abort = () => reject(new DOMException('Aborted', 'AbortError'))
+    if (signal?.aborted) {
+      abort()
+    } else {
+      signal?.addEventListener('abort', abort, { once: true })
+    }
+  })
+
+const assertDeleteCall = (call: FetchCall | undefined, serverId: string) => {
+  assert.ok(call)
+  assert.equal(call.url, `${API_ORIGIN}/anthropic/v1/files/${encodeURIComponent(serverId)}`)
+  assert.equal(call.init?.method, 'DELETE')
+  const headers = new Headers(call.init?.headers)
+  assert.equal(headers.get('x-api-key'), API_KEY)
+  assert.equal(headers.get('anthropic-beta'), 'files-api-2025-04-14')
+}
+
 const rejectUnexpectedFetch = (async () => {
   throw new Error('unexpected fetch')
 }) as typeof fetch
@@ -184,6 +205,7 @@ let stopNotices: (() => void) | undefined
 
 beforeEach(() => {
   installRuntimeGlobals()
+  useSettings.setState({ apiKey: API_KEY })
   useDrafts.setState({ drafts: new Map() })
   useUploads.setState({ tasks: {} })
   notices = []
@@ -194,6 +216,7 @@ beforeEach(() => {
 afterEach(() => {
   stopNotices?.()
   stopNotices = undefined
+  useSettings.setState({ apiKey: originalApiKey })
   useDrafts.setState({ drafts: new Map() })
   useUploads.setState({ tasks: {} })
   restoreGlobal('fetch', originalFetch)
@@ -664,4 +687,310 @@ test('setDraftText 原样保存文本并在清空后移除草稿，clearSentDraf
   assert.equal(getDraft(OTHER_SESSION).text, 'keep')
   clearSentDraft('missing-session')
   assert.equal(getDraft(OTHER_SESSION).text, 'keep')
+})
+
+test('removeDraftAttachment 对已上传完成的附件发送 DELETE 并清理草稿', async () => {
+  const calls = installFetch((_url, init) =>
+    init?.method === 'DELETE'
+      ? new Response(null, { status: 200 })
+      : fileResponse('file-api-removed')
+  )
+  assert.equal(addDraftFiles(SESSION, [fileOf('remove-done.txt')], API_KEY), null)
+  const attachment = getDraft(SESSION).attachments[0]
+  assert.ok(attachment)
+  assert.deepEqual(await waitForUploadTask(attachment.id, 'done'), {
+    status: 'done',
+    serverId: 'file-api-removed',
+  })
+  assert.equal(calls.length, 1)
+  removeDraftAttachment(SESSION, attachment.id)
+  await nextTurn()
+  assert.equal(calls.length, 2)
+  assertDeleteCall(calls[1], 'file-api-removed')
+  assert.deepEqual(useUploads.getState().tasks, {})
+  assert.deepEqual(getDraft(SESSION), { text: '', attachments: [] })
+  assert.equal(useDrafts.getState().drafts.has(SESSION), false)
+  removeDraftAttachment(SESSION, attachment.id)
+  clearDraft(SESSION)
+  clearAllDrafts()
+  await nextTurn()
+  assert.equal(calls.length, 2)
+  assert.equal(notices.length, 0)
+})
+
+test('DELETE 返回错误或网络异常时仍完成本地清理且不产生未处理拒绝', async () => {
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason)
+  }
+  process.on('unhandledRejection', onUnhandled)
+  try {
+    const cases: ReadonlyArray<{ label: string; onDelete: () => Response }> = [
+      { label: 'HTTP 500', onDelete: () => errorResponse(500, 'delete failed') },
+      {
+        label: 'network error',
+        onDelete: () => {
+          throw new TypeError('network down')
+        },
+      },
+    ]
+    for (const [index, item] of cases.entries()) {
+      useDrafts.setState({ drafts: new Map() })
+      useUploads.setState({ tasks: {} })
+      const serverId = `file-api-delete-fails-${index}`
+      const calls = installFetch((_url, init) =>
+        init?.method === 'DELETE' ? item.onDelete() : fileResponse(serverId)
+      )
+      assert.equal(addDraftFiles(SESSION, [fileOf(`delete-fails-${index}.txt`)], API_KEY), null)
+      const attachment = getDraft(SESSION).attachments[0]
+      assert.ok(attachment, item.label)
+      assert.deepEqual(await waitForUploadTask(attachment.id, 'done'), {
+        status: 'done',
+        serverId,
+      })
+      removeDraftAttachment(SESSION, attachment.id)
+      assert.deepEqual(getDraft(SESSION), { text: '', attachments: [] }, item.label)
+      assert.equal(useDrafts.getState().drafts.has(SESSION), false, item.label)
+      assert.deepEqual(useUploads.getState().tasks, {}, item.label)
+      await nextTurn()
+      await nextTurn()
+      assert.equal(calls.length, 2, item.label)
+      assertDeleteCall(calls[1], serverId)
+      assert.deepEqual(unhandled, [], item.label)
+      assert.equal(notices.length, 0, item.label)
+    }
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+  }
+})
+
+test('上传中、失败或缺少 serverId 的附件移除时不调用 DELETE', async () => {
+  const uploading = installAbortPendingFetch()
+  assert.equal(addDraftFiles(SESSION, [fileOf('still-uploading.txt')], API_KEY), null)
+  const pending = getDraft(SESSION).attachments[0]
+  assert.ok(pending)
+  removeDraftAttachment(SESSION, pending.id)
+  await nextTurn()
+  assert.equal(uploading.calls.length, 1)
+  assert.equal(uploading.calls[0]?.init?.method, 'POST')
+  assert.deepEqual(getDraft(SESSION), { text: '', attachments: [] })
+  assert.deepEqual(useUploads.getState().tasks, {})
+
+  const failedCalls = installFetch(() => errorResponse(500, 'busy'))
+  assert.equal(addDraftFiles(SESSION, [fileOf('upload-failed.txt')], API_KEY), null)
+  const failed = getDraft(SESSION).attachments[0]
+  assert.ok(failed)
+  assert.deepEqual(await waitForUploadTask(failed.id, 'error'), {
+    status: 'error',
+    error: { key: 'uploadServerBusy' },
+    retryable: true,
+  })
+  removeDraftAttachment(SESSION, failed.id)
+  await nextTurn()
+  assert.equal(failedCalls.length, 1)
+  assert.deepEqual(getDraft(SESSION), { text: '', attachments: [] })
+  assert.deepEqual(useUploads.getState().tasks, {})
+
+  const calls = installFetch(() => new Response(null, { status: 200 }))
+  const doneTasks = [
+    { status: 'done', serverId: '' },
+    { status: 'done' },
+  ] as unknown as UploadTask[]
+  for (const [index, task] of doneTasks.entries()) {
+    const id = `local-missing-server-${index}`
+    useDrafts.setState((state) => {
+      const drafts = new Map(state.drafts)
+      drafts.set(SESSION, {
+        text: '',
+        attachments: [{ id, file: fileOf(`missing-server-${index}.txt`), isImage: false }],
+      })
+      return { drafts }
+    })
+    useUploads.setState({ tasks: { [id]: task } })
+    removeDraftAttachment(SESSION, id)
+    await nextTurn()
+    assert.deepEqual(getDraft(SESSION), { text: '', attachments: [] })
+    assert.deepEqual(useUploads.getState().tasks, {})
+  }
+  assert.equal(calls.length, 0)
+  assert.equal(notices.length, 0)
+})
+
+test('未知附件或会话 id 不调用 DELETE', async () => {
+  const calls = installFetch(() => new Response(null, { status: 200 }))
+  setDraftText(SESSION, 'keep me')
+  removeDraftAttachment(SESSION, 'missing-id')
+  removeDraftAttachment('missing-session', 'missing-id')
+  assert.equal(getDraft(SESSION).text, 'keep me')
+  clearDraft('missing-session')
+  assert.equal(getDraft(SESSION).text, 'keep me')
+  clearAllDrafts()
+  assert.equal(useDrafts.getState().drafts.size, 0)
+  await nextTurn()
+  assert.equal(calls.length, 0)
+  assert.equal(notices.length, 0)
+})
+
+test('clearDraft 删除已完成的草稿文件并仅取消上传中的任务', async () => {
+  let posts = 0
+  const calls = installFetch((_url, init) => {
+    if (init?.method === 'DELETE') {
+      return new Response(null, { status: 200 })
+    }
+    posts += 1
+    return posts === 1 ? fileResponse('file-api-clear-done') : pendingResponse(init?.signal)
+  })
+  setDraftText(SESSION, 'draft text')
+  assert.equal(addDraftFiles(SESSION, [fileOf('done.txt'), fileOf('pending.txt')], API_KEY), null)
+  const first = getDraft(SESSION).attachments[0]
+  const second = getDraft(SESSION).attachments[1]
+  assert.ok(first)
+  assert.ok(second)
+  assert.deepEqual(await waitForUploadTask(first.id, 'done'), {
+    status: 'done',
+    serverId: 'file-api-clear-done',
+  })
+  assert.deepEqual(useUploads.getState().tasks[second.id], { status: 'uploading' })
+  assert.equal(calls.length, 2)
+  clearDraft(SESSION)
+  assert.equal(calls[0]?.init?.signal?.aborted, false)
+  assert.equal(calls[1]?.init?.signal?.aborted, true)
+  assert.deepEqual(getDraft(SESSION), { text: '', attachments: [] })
+  assert.equal(useDrafts.getState().drafts.has(SESSION), false)
+  await nextTurn()
+  assert.deepEqual(useUploads.getState().tasks, {})
+  assert.equal(calls.length, 3)
+  assertDeleteCall(calls[2], 'file-api-clear-done')
+  clearDraft(SESSION)
+  clearAllDrafts()
+  await nextTurn()
+  assert.equal(calls.filter((call) => call.init?.method === 'DELETE').length, 1)
+  assert.equal(notices.length, 0)
+})
+
+test('clearAllDrafts 删除各会话已完成的草稿文件并仅取消上传中的任务', async () => {
+  let posts = 0
+  const calls = installFetch((_url, init) => {
+    if (init?.method === 'DELETE') {
+      return new Response(null, { status: 200 })
+    }
+    posts += 1
+    return posts <= 2 ? fileResponse(`file-api-all-${posts}`) : pendingResponse(init?.signal)
+  })
+  setDraftText('text-session', 'just text')
+  assert.equal(addDraftFiles(SESSION, [fileOf('all-a.txt')], API_KEY), null)
+  assert.equal(addDraftFiles(OTHER_SESSION, [fileOf('all-b.txt')], API_KEY), null)
+  assert.equal(addDraftFiles('pending-session', [fileOf('all-c.txt')], API_KEY), null)
+  const first = getDraft(SESSION).attachments[0]
+  const second = getDraft(OTHER_SESSION).attachments[0]
+  const third = getDraft('pending-session').attachments[0]
+  assert.ok(first)
+  assert.ok(second)
+  assert.ok(third)
+  assert.deepEqual(await waitForUploadTask(first.id, 'done'), {
+    status: 'done',
+    serverId: 'file-api-all-1',
+  })
+  assert.deepEqual(await waitForUploadTask(second.id, 'done'), {
+    status: 'done',
+    serverId: 'file-api-all-2',
+  })
+  assert.deepEqual(useUploads.getState().tasks[third.id], { status: 'uploading' })
+  assert.equal(useDrafts.getState().drafts.size, 4)
+  clearAllDrafts()
+  assert.equal(useDrafts.getState().drafts.size, 0)
+  assert.equal(calls[0]?.init?.signal?.aborted, false)
+  assert.equal(calls[1]?.init?.signal?.aborted, false)
+  assert.equal(calls[2]?.init?.signal?.aborted, true)
+  await nextTurn()
+  assert.deepEqual(useUploads.getState().tasks, {})
+  const deletes = calls.filter((call) => call.init?.method === 'DELETE')
+  assert.equal(deletes.length, 2)
+  assertDeleteCall(deletes[0], 'file-api-all-1')
+  assertDeleteCall(deletes[1], 'file-api-all-2')
+  clearAllDrafts()
+  await nextTurn()
+  assert.equal(calls.filter((call) => call.init?.method === 'DELETE').length, 2)
+  assert.equal(notices.length, 0)
+})
+
+test('clearSentDraft 发送成功后不删除已交付会话的服务端文件', async () => {
+  const calls = installFetch((_url, init) =>
+    init?.method === 'DELETE' ? new Response(null, { status: 200 }) : fileResponse('file-api-sent')
+  )
+  setDraftText(SESSION, 'send me')
+  assert.equal(addDraftFiles(SESSION, [fileOf('sent.txt')], API_KEY), null)
+  const attachment = getDraft(SESSION).attachments[0]
+  assert.ok(attachment)
+  assert.deepEqual(await waitForUploadTask(attachment.id, 'done'), {
+    status: 'done',
+    serverId: 'file-api-sent',
+  })
+  assert.equal(calls.length, 1)
+  clearSentDraft(SESSION)
+  assert.deepEqual(getDraft(SESSION), { text: '', attachments: [] })
+  assert.deepEqual(useUploads.getState().tasks[attachment.id], {
+    status: 'done',
+    serverId: 'file-api-sent',
+  })
+  clearAllDrafts()
+  await nextTurn()
+  await nextTurn()
+  assert.equal(calls.length, 1)
+  assert.equal(
+    calls.some((call) => call.init?.method === 'DELETE'),
+    false
+  )
+  assert.equal(notices.length, 0)
+})
+
+test('没有 API Key 时移除或清空已完成附件不调用 DELETE 也不报错', async () => {
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason)
+  }
+  process.on('unhandledRejection', onUnhandled)
+  try {
+    const apiKeys: ReadonlyArray<string | null> = [null, '']
+    for (const [index, apiKey] of apiKeys.entries()) {
+      useDrafts.setState({ drafts: new Map() })
+      useUploads.setState({ tasks: {} })
+      const serverId = `file-api-no-key-${index}`
+      const calls = installFetch((_url, init) =>
+        init?.method === 'DELETE' ? new Response(null, { status: 200 }) : fileResponse(serverId)
+      )
+      useSettings.setState({ apiKey })
+      assert.equal(addDraftFiles(SESSION, [fileOf(`no-key-${index}.txt`)], API_KEY), null)
+      const attachment = getDraft(SESSION).attachments[0]
+      assert.ok(attachment)
+      assert.deepEqual(await waitForUploadTask(attachment.id, 'done'), {
+        status: 'done',
+        serverId,
+      })
+      removeDraftAttachment(SESSION, attachment.id)
+      await nextTurn()
+      assert.equal(calls.length, 1)
+      assert.equal(calls[0]?.init?.method, 'POST')
+      assert.deepEqual(getDraft(SESSION), { text: '', attachments: [] })
+      assert.deepEqual(useUploads.getState().tasks, {})
+      assert.equal(addDraftFiles(SESSION, [fileOf(`no-key-clear-${index}.txt`)], API_KEY), null)
+      const second = getDraft(SESSION).attachments[0]
+      assert.ok(second)
+      assert.deepEqual(await waitForUploadTask(second.id, 'done'), {
+        status: 'done',
+        serverId,
+      })
+      clearAllDrafts()
+      await nextTurn()
+      assert.equal(calls.length, 2)
+      assert.equal(
+        calls.some((call) => call.init?.method === 'DELETE'),
+        false
+      )
+      assert.deepEqual(useUploads.getState().tasks, {})
+      assert.deepEqual(unhandled, [])
+    }
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+  }
 })

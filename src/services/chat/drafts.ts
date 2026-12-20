@@ -1,14 +1,17 @@
 import { create } from 'zustand'
 import type { TranslationMessage } from '../../i18n/index.js'
 import { createId } from '../../utils/id.js'
+import { deleteFile } from '../api/client.js'
 import {
   cancelUpload,
   isImage,
   resolveMimeType,
   uploadAttachment,
+  useUploads,
   validateFiles,
   type UploadTask,
 } from '../attachments.js'
+import { useSettings } from '../settings.js'
 import type { FileAttachment } from './types.js'
 
 export type DraftAttachment = {
@@ -117,33 +120,51 @@ export const prepareDraftMessage = (draft: Draft, tasks: Record<string, UploadTa
   return { text, files }
 }
 
-/** 预览地址由展示组件按需生成并自行释放，草稿只负责取消上传。 */
+/**
+ * 取消草稿附件的上传任务。已上传完成但未发送的附件先记下 serverId，再尽力释放服务端文件；
+ * 未完成、缺少 serverId 或没有 API Key 时跳过，删除失败也不影响本地清理。
+ */
+const discardUpload = (attachmentId: string) => {
+  const task = useUploads.getState().tasks[attachmentId]
+  cancelUpload(attachmentId)
+  if (task?.status !== 'done' || !task.serverId) {
+    return
+  }
+  const apiKey = useSettings.getState().apiKey
+  if (!apiKey) {
+    return
+  }
+  void deleteFile(apiKey, task.serverId).catch(() => {})
+}
+
+/** 预览地址由展示组件按需生成并自行释放，草稿负责取消上传并释放未发送的已上传文件。 */
 export const removeDraftAttachment = (sessionId: string | null, attachmentId: string) => {
   const attachment = getDraft(sessionId).attachments.find((item) => item.id === attachmentId)
   if (!attachment) {
     return
   }
-  cancelUpload(attachment.id)
+  discardUpload(attachment.id)
   updateDraft(sessionId, (draft) => ({
     ...draft,
     attachments: draft.attachments.filter((item) => item.id !== attachmentId),
   }))
 }
 
-/** 发送成功后原件与 serverId 已交给会话，草稿只需清空。 */
+/** 发送成功后原件与 serverId 已交给会话，草稿只清空，不删除服务端文件。 */
 export const clearSentDraft = (sessionId: string | null) => {
   updateDraft(sessionId, () => EMPTY_DRAFT)
 }
 
-/** 删除会话或替换历史成功后，取消尚未发送的草稿上传任务。 */
+/** 删除会话或替换历史成功后，取消尚未发送的草稿上传任务并释放已上传的文件。 */
 export const clearDraft = (sessionId: string | null) => {
-  getDraft(sessionId).attachments.forEach((attachment) => cancelUpload(attachment.id))
+  getDraft(sessionId).attachments.forEach((attachment) => discardUpload(attachment.id))
   updateDraft(sessionId, () => EMPTY_DRAFT)
 }
 
+/** 清空全部草稿：取消上传中任务，并释放各草稿中已上传完成但未发送的文件。 */
 export const clearAllDrafts = () => {
   for (const draft of useDrafts.getState().drafts.values()) {
-    draft.attachments.forEach((attachment) => cancelUpload(attachment.id))
+    draft.attachments.forEach((attachment) => discardUpload(attachment.id))
   }
   useDrafts.setState({ drafts: new Map() })
 }
