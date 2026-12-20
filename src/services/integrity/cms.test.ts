@@ -19,10 +19,8 @@ import {
 } from './site.js'
 
 const CERTS_URL = new URL('../../../../../certs/', import.meta.url)
-const SNAPSHOT_URL = new URL(
-  '../../../../../single-branch/dist-history/version/dsc-1.0.0-alpha.1/',
-  import.meta.url
-)
+/* 夹具取自公开发布的 alpha.1 站点快照并随仓库提交，使全新检出的测试可离线复现。 */
+const SNAPSHOT_URL = new URL('../../../../../test-fixtures/site-snapshot/', import.meta.url)
 
 const readBytes = (url: URL): Uint8Array<ArrayBuffer> => new Uint8Array(readFileSync(url))
 const bytesOf = (text: string): Uint8Array<ArrayBuffer> =>
@@ -51,7 +49,7 @@ const INNER_EEC = certificateOf(INNER_EEC_PEM)
 const AWESOME_EEC = certificateOf(AWESOME_EEC_PEM)
 
 const INDEX_PATH = 'index.html'
-const REAL_FILE_PATH = 'static/css/main.b6010233.css'
+const REAL_FILE_PATH = 'static/js/async/4959.594012e5.js'
 const FAVICON_PATH = 'favicon.ico'
 const INDEX_BYTES = readBytes(new URL(INDEX_PATH, SNAPSHOT_URL))
 const INDEX_SIGNATURE = readBytes(new URL(INDEX_PATH + SITE_SIGNATURE_SUFFIX, SNAPSHOT_URL))
