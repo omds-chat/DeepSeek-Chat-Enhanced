@@ -138,7 +138,8 @@ export const applyEvent = (
 
 /**
  * 回复结束：未结束的思考块以当前时间收尾。
- * 安全拒绝（stop_reason: refusal）时已下发的思考与正文不能撤回，按协议要求由客户端丢弃，只保留工具块。
+ * 安全拒绝（stop_reason: refusal）时已下发的思考与普通正文不能撤回，按协议要求由客户端丢弃。
+ * 模板正文和工具块继续保留，供展示、复制与请求上下文恢复使用。
  */
 export const settleReply = (
   reply: AssistantMessage,
@@ -150,7 +151,10 @@ export const settleReply = (
   status,
   error,
   blocks: reply.blocks.flatMap((block): ReplyBlock[] => {
-    if (reply.stopReason === 'refusal' && (block.type === 'thinking' || block.type === 'text')) {
+    if (
+      reply.stopReason === 'refusal' &&
+      (block.type === 'thinking' || (block.type === 'text' && !block.isTemplate))
+    ) {
       return []
     }
     return block.type === 'thinking' && block.startedAt !== undefined && block.endedAt === undefined
