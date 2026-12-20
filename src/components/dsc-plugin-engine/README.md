@@ -324,10 +324,11 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | 规则 | 规定 |
 |:---:|:---|
 | 声明 | `sourceId` 须符合供应端点 id 词表;`baseUrl` 是固定基址,声明时按宿主策略规范化;`baseUrlFieldKey` 须指向同一份描述里的 text 字段,保存时取该字段的当前生效值(覆盖值优先,否则默认值)并按当时的宿主策略规范化 |
+| 归属 | 映射的 `sourceId` 必须由调用插件当前生效地声明(该 id 的 kept owner);只登记在 `owners` 里的同定义后声明方与冲突落败方不算。非生效 owner 的 `secretConfigured` 恒为 false,`set` 与 `reset` 返回 `invalid-input` 且不写不清,`resetAll` 按解析失败跳过;声明被撤销或被接替后同样失效 |
 | 写入 | 带映射的 secret 只写 `writeSourceCredential(sourceId, baseUrl, value, policy)`,不再写 `plugin-secret:` 键;长度上限仍为 4096 字符,值 trim 后落盘 |
 | 配置状态 | `secretConfigured` 与 `values()` / `overrides()` 中的同名字段以 `readSourceCredential(sourceId, baseUrl, policy).status === 'ok'` 为准;`missing` 与 `stale` 都回答 false |
 | 重置 | `reset` / `resetAll` 删除当前映射基址的 source credential(只删 `[sourceId, 规范化 baseUrl]` 这一个键,不碰其它基址与 `plugin-secret:` 键);`resetAll` 先按重置前的覆盖值解析全部映射,避免先删 baseUrl 覆盖导致清错基址 |
-| 失败 | 映射存在但基址为空、非法或无法解析时,`set` 与 `reset` 返回 `invalid-input`,不写也不清;此时 `secretConfigured` 为 false |
+| 失败 | 映射存在但调用插件不是该 `sourceId` 的当前生效 owner,或基址为空、非法、无法解析时,`set` 与 `reset` 返回 `invalid-input`,不写也不清;此时 `secretConfigured` 为 false |
 | 基址变化 | 不自动迁移或清理旧凭证:改 `baseUrl` 后按新基址读不到旧 Key,旧基址记录仍保留,同 `sourceId` 的旧记录会让新基址读取得到 `stale`;`reset` 只清当前基址,旧基址记录需切回该基址再 reset |
 | 无映射 | 不带 `sourceCredential` 的 secret 保持原行为:写 `plugin-secret:<pluginId>:<fieldKey>`,读取与重置也只作用于该键空间 |
 
@@ -486,6 +487,8 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 `SourceConflict` 带端点 id、冲突字段、临时生效与被拒绝的两份描述，以及双方的插件 id。定义比对只看 `format`、规范化后的 `baseUrl` 与 `endpoints` 三项：这三项决定请求发到哪里、按什么协议组装；`label` 只是展示名，差异不算冲突，展示名取先声明方；能力清单按并集合并，也不参与判定。同一插件的同 id 新定义替换旧条目，旧条目不再留在声明里；其他插件此前追加的冲突声明仍保留，首声明方更新定义后冲突仍可见，并改按新定义判定。
 
 未决期先声明的那份临时生效，代价写在文档里而不是藏起来：后声明方的插件会看到 id 在表里，但执行期只认先声明方的基址；冲突方声明的能力不进能力矩阵；冲突只体现在注册表视图与引擎日志里，界面必须主动展示；先声明方退出后，下一份声明重新成为唯一定义。`owners` 把冲突方也记进去，因此「谁还声明过这个 id」在冲突期也查得到。
+
+引擎内部以导出的 `sourceOwner(id)` 查询该 id 当前生效的声明方，返回值是合并结果里的 kept owner，不包含只登记在 `owners` 里的同定义后声明方与冲突落败方；设置凭证映射的归属校验用这个口径。
 
 `engine.sourceRegistry()` 返回合并后的端点描述、端点 id 到声明方的 `owners`、能力矩阵与冲突列表，供设置界面展示。能力矩阵对九个端点能力逐项给出提供它的端点 id，没有端点提供时为空数组。`context.provider.unregisterSource(id)` 只撤销本插件自己的该 id 声明，其他声明方仍保留，首声明方退出后下一份声明重新成为唯一定义。停用或卸载插件时撤销该插件的全部声明。
 

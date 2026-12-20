@@ -206,6 +206,13 @@ export const listSources = (): readonly CoreSourceDescriptor[] => sourceView().s
 export const findSource = (id: string): CoreSourceDescriptor | undefined =>
   sourceView().sources.find((source) => source.id === id)
 
+/**
+ * 某个端点 id 当前生效的声明方。
+ * 取合并结果里的 keptOwner, 与 sourceView 的生效定义一致; owners 还包含同定义的其他声明方
+ * 与冲突落败方, 不能用它判定归属。
+ */
+export const sourceOwner = (id: string): string | undefined => merge().entries.get(id)?.keptOwner
+
 /** 当前全部冲突 */
 export const sourceConflicts = (): readonly SourceConflict[] => sourceView().conflicts
 

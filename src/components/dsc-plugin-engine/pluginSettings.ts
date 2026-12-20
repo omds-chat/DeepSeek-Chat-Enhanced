@@ -6,6 +6,7 @@ import {
   removePluginSettingEntry,
   writePluginSettingEntry,
 } from '../dsc-core/plugin-settings.js'
+import { sourceOwner } from './sources.js'
 import {
   clearPluginSecret,
   clearSourceCredential,
@@ -572,17 +573,19 @@ type ResolvedSourceCredential = {
 
 /**
  * 解析 secret 字段映射到供应端点凭证库的键。
+ * 仅当调用插件是 sourceId 当前生效的声明方时才能解析; 声明被撤销或被他人的声明接替后返回 null。
  * 固定 baseUrl 与引用字段的当前生效值都按宿主策略规范化;无法解析时返回 null,
  * 由写入口拒绝,读入口按未配置回答。baseUrl 变化后旧基址的记录不会被重新关联。
  */
 const resolveSourceCredential = (
+  pluginId: string,
   descriptor: SettingDescriptor,
   field: SettingFieldDescriptor,
   overrides: Record<string, unknown>,
   policy: HttpEndpointPolicy
 ): ResolvedSourceCredential | null => {
   const mapping = field.sourceCredential
-  if (!mapping) {
+  if (!mapping || sourceOwner(mapping.sourceId) !== pluginId) {
     return null
   }
   let raw: unknown
@@ -613,7 +616,7 @@ const readSecretConfigured = async (
   if (!field.sourceCredential) {
     return readPluginSecretConfigured(pluginId, field.key)
   }
-  const target = resolveSourceCredential(descriptor, field, overrides, policy)
+  const target = resolveSourceCredential(pluginId, descriptor, field, overrides, policy)
   if (!target) {
     return false
   }
@@ -680,9 +683,9 @@ export const pluginSettingsFacade = (pluginId: string): PluginSettingsFacade => 
         if (value.trim().length > MAX_PLUGIN_SECRET_LENGTH) {
           return { ok: false, code: 'invalid-input' }
         }
-        const target = resolveSourceCredential(descriptor, field, readOverrides(pluginId), policy)
+        const target = resolveSourceCredential(pluginId, descriptor, field, readOverrides(pluginId), policy)
         if (!target) {
-          return { ok: false, code: 'invalid-input', detail: 'source credential base url is not available' }
+          return { ok: false, code: 'invalid-input', detail: 'source credential mapping is not available' }
         }
         before = (await readSourceCredential(target.sourceId, target.baseUrl, policy)).status === 'ok'
         result = await writeSourceCredential(target.sourceId, target.baseUrl, value, policy)
@@ -726,9 +729,9 @@ export const pluginSettingsFacade = (pluginId: string): PluginSettingsFacade => 
     if (field.type === 'secret') {
       if (field.sourceCredential) {
         const policy = sourceEndpointPolicy()
-        const target = resolveSourceCredential(descriptor, field, readOverrides(pluginId), policy)
+        const target = resolveSourceCredential(pluginId, descriptor, field, readOverrides(pluginId), policy)
         if (!target) {
-          return { ok: false, code: 'invalid-input', detail: 'source credential base url is not available' }
+          return { ok: false, code: 'invalid-input', detail: 'source credential mapping is not available' }
         }
         const before = (await readSourceCredential(target.sourceId, target.baseUrl, policy)).status === 'ok'
         await clearSourceCredential(target.sourceId, target.baseUrl, policy)
@@ -774,7 +777,7 @@ export const pluginSettingsFacade = (pluginId: string): PluginSettingsFacade => 
     const mappedTargets = new Map<string, ResolvedSourceCredential | null>()
     for (const field of descriptor.fields) {
       if (field.type === 'secret' && field.sourceCredential) {
-        mappedTargets.set(field.key, resolveSourceCredential(descriptor, field, overrides, policy))
+        mappedTargets.set(field.key, resolveSourceCredential(pluginId, descriptor, field, overrides, policy))
       }
     }
     const changes: SettingsFieldChange[] = []
