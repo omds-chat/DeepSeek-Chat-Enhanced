@@ -11,6 +11,7 @@ import {
   declareSource,
   findSource,
   forgetSource,
+  forgetSources,
   listSources,
   resetSources,
   sourceConflicts,
@@ -52,6 +53,14 @@ const atC: CoreSourceDescriptor = {
   baseUrl: 'https://c.example.com/v1',
 }
 
+const alpha: CoreSourceDescriptor = {
+  id: 'alpha',
+  label: 'Alpha',
+  format: 'openai-chat',
+  baseUrl: 'https://alpha.example.com/v1',
+  capabilities: ['models.list'],
+}
+
 beforeEach(() => {
   resetSources()
 })
@@ -78,6 +87,7 @@ test('declareSource: 同定义重复与仅展示名、能力顺序不同按无�
   assert.equal(listSources().length, 1)
   assert.equal(findSource(sourceId)?.label, atA.label)
   assert.deepEqual(sourceConflicts(), [])
+  assert.deepEqual(sourceView().owners[sourceId], ['plugin-a'])
 })
 
 test('declareSource: 不同 owner 同 id 冲突时先声明者生效, 后声明者仍追加并报告冲突', () => {
@@ -153,6 +163,176 @@ test('forgetSource: 只撤销指定 owner 的指定 id, 其他 owner 的声明�
   assert.deepEqual(sourceConflicts(), [])
   forgetSource('plugin-a', sourceId)
   assert.equal(findSource(sourceId)?.baseUrl, atB.baseUrl)
+})
+
+test('declareSource: 已声明其它 id 的 owner 后声明冲突 id, 仍以该 id 首个声明者为生效方', () => {
+  assert.deepEqual(declareSource('plugin-a', alpha), [])
+  assert.deepEqual(declareSource('plugin-b', atB), [])
+  const conflicts = declareSource('plugin-a', atC)
+  assert.equal(conflicts.length, 1)
+  assert.equal(conflicts[0]?.keptOwner, 'plugin-b')
+  assert.equal(conflicts[0]?.rejectedOwner, 'plugin-a')
+  assert.deepEqual(conflicts[0]?.fields, ['baseUrl'])
+  assert.equal(conflicts[0]?.kept.baseUrl, atB.baseUrl)
+  assert.equal(conflicts[0]?.rejected.baseUrl, atC.baseUrl)
+  const view = sourceView()
+  assert.equal(findSource(sourceId)?.baseUrl, atB.baseUrl)
+  assert.deepEqual(
+    view.sources.map((source) => source.id),
+    ['alpha', sourceId]
+  )
+  assert.deepEqual(view.owners[sourceId], ['plugin-b', 'plugin-a'])
+  assert.deepEqual(view.conflicts, conflicts)
+  assert.deepEqual(view.matrix['models.list'], ['alpha', sourceId])
+})
+
+test('declareSource: 首个声明者替换自己的定义保留原始声明资格, 不被其间插入的声明抢占', () => {
+  assert.deepEqual(declareSource('plugin-b', atB), [])
+  assert.deepEqual(declareSource('plugin-a', alpha), [])
+  assert.equal(declareSource('plugin-a', atC)[0]?.keptOwner, 'plugin-b')
+  assert.deepEqual(declareSource('plugin-b', atA), [])
+  const view = sourceView()
+  assert.equal(findSource(sourceId)?.baseUrl, atA.baseUrl)
+  assert.deepEqual(
+    view.sources.map((source) => source.id),
+    [sourceId, 'alpha']
+  )
+  assert.deepEqual(view.owners[sourceId], ['plugin-b', 'plugin-a'])
+  assert.equal(view.conflicts.length, 1)
+  assert.equal(view.conflicts[0]?.keptOwner, 'plugin-b')
+  assert.equal(view.conflicts[0]?.kept.baseUrl, atA.baseUrl)
+  assert.equal(view.conflicts[0]?.rejectedOwner, 'plugin-a')
+  assert.equal(view.conflicts[0]?.rejected.baseUrl, atC.baseUrl)
+})
+
+test('declareSource: 落败方重复提交原声明仍返回冲突, 生效方重复提交返回空且不重复记冲突', () => {
+  declareSource('plugin-a', atA)
+  assert.equal(declareSource('plugin-b', atB).length, 1)
+  const retried = declareSource('plugin-b', atB)
+  assert.equal(retried.length, 1)
+  assert.equal(retried[0]?.keptOwner, 'plugin-a')
+  assert.equal(retried[0]?.rejectedOwner, 'plugin-b')
+  assert.deepEqual(sourceConflicts(), retried)
+  assert.deepEqual(declareSource('plugin-a', atA), [])
+  assert.equal(sourceConflicts().length, 1)
+  assert.deepEqual(sourceView().owners[sourceId], ['plugin-a', 'plugin-b'])
+})
+
+test('declareSource: 生效方改定义后, 落败方重试原声明仍报告当前冲突', () => {
+  declareSource('plugin-a', atA)
+  declareSource('plugin-b', atA)
+  assert.deepEqual(sourceConflicts(), [])
+  assert.deepEqual(declareSource('plugin-a', atB), [])
+  assert.equal(findSource(sourceId)?.baseUrl, atB.baseUrl)
+  const retried = declareSource('plugin-b', atA)
+  assert.equal(retried.length, 1)
+  assert.equal(retried[0]?.keptOwner, 'plugin-a')
+  assert.equal(retried[0]?.kept.baseUrl, atB.baseUrl)
+  assert.equal(retried[0]?.rejectedOwner, 'plugin-b')
+  assert.equal(retried[0]?.rejected.baseUrl, atA.baseUrl)
+  assert.deepEqual(sourceConflicts(), retried)
+  assert.deepEqual(sourceView().owners[sourceId], ['plugin-a', 'plugin-b'])
+  assert.deepEqual(declareSource('plugin-a', atB), [])
+  assert.deepEqual(sourceConflicts(), retried)
+})
+
+test('三 owner 同 id 冲突: 首个声明者生效, 撤销后由最早剩余的声明者接替', () => {
+  declareSource('plugin-a', atA)
+  assert.equal(declareSource('plugin-b', atB)[0]?.keptOwner, 'plugin-a')
+  assert.equal(declareSource('plugin-c', atC)[0]?.keptOwner, 'plugin-a')
+  let view = sourceView()
+  assert.deepEqual(view.owners[sourceId], ['plugin-a', 'plugin-b', 'plugin-c'])
+  assert.deepEqual(
+    view.conflicts.map((conflict) => [conflict.keptOwner, conflict.rejectedOwner]),
+    [
+      ['plugin-a', 'plugin-b'],
+      ['plugin-a', 'plugin-c'],
+    ]
+  )
+  assert.equal(findSource(sourceId)?.baseUrl, atA.baseUrl)
+  forgetSource('plugin-a', sourceId)
+  view = sourceView()
+  assert.equal(findSource(sourceId)?.baseUrl, atB.baseUrl)
+  assert.deepEqual(view.owners[sourceId], ['plugin-b', 'plugin-c'])
+  assert.equal(view.conflicts.length, 1)
+  assert.equal(view.conflicts[0]?.keptOwner, 'plugin-b')
+  assert.equal(view.conflicts[0]?.rejectedOwner, 'plugin-c')
+  const retried = declareSource('plugin-c', atC)
+  assert.equal(retried.length, 1)
+  assert.equal(retried[0]?.keptOwner, 'plugin-b')
+  assert.deepEqual(sourceConflicts(), retried)
+  forgetSource('plugin-b', sourceId)
+  assert.equal(findSource(sourceId)?.baseUrl, atC.baseUrl)
+  assert.deepEqual(sourceView().owners[sourceId], ['plugin-c'])
+  assert.deepEqual(sourceConflicts(), [])
+})
+
+test('forgetSource: 剩余同 id 的生效方按该 id 的声明顺序而非 owner 的 Map 顺序', () => {
+  declareSource('plugin-a', atA)
+  declareSource('plugin-b', alpha)
+  declareSource('plugin-c', atC)
+  assert.equal(declareSource('plugin-b', atB)[0]?.keptOwner, 'plugin-a')
+  forgetSource('plugin-a', sourceId)
+  const view = sourceView()
+  assert.equal(findSource(sourceId)?.baseUrl, atC.baseUrl)
+  assert.deepEqual(view.owners[sourceId], ['plugin-c', 'plugin-b'])
+  assert.equal(view.conflicts.length, 1)
+  assert.equal(view.conflicts[0]?.keptOwner, 'plugin-c')
+  assert.equal(view.conflicts[0]?.rejectedOwner, 'plugin-b')
+})
+
+test('forgetSources: 撤销 owner 全部声明后, 其他 owner 的落败声明按剩余最早声明接替生效', () => {
+  const otherA: CoreSourceDescriptor = {
+    id: 'other-source',
+    label: 'Other A',
+    format: 'anthropic-messages',
+    baseUrl: 'https://other-a.example.com',
+    capabilities: ['text.generate'],
+  }
+  const otherB: CoreSourceDescriptor = {
+    ...otherA,
+    label: 'Other B',
+    baseUrl: 'https://other-b.example.com',
+  }
+  declareSource('plugin-a', atA)
+  declareSource('plugin-a', otherA)
+  declareSource('plugin-b', atB)
+  assert.equal(declareSource('plugin-b', otherB).length, 1)
+  assert.deepEqual(sourceView().owners['other-source'], ['plugin-a', 'plugin-b'])
+  forgetSources('plugin-a')
+  assert.equal(findSource(sourceId)?.baseUrl, atB.baseUrl)
+  assert.equal(findSource('other-source')?.baseUrl, otherB.baseUrl)
+  assert.deepEqual(sourceView().owners[sourceId], ['plugin-b'])
+  assert.deepEqual(sourceView().owners['other-source'], ['plugin-b'])
+  assert.deepEqual(sourceConflicts(), [])
+  forgetSources('plugin-b')
+  assert.deepEqual(listSources(), [])
+  assert.deepEqual(sourceView().owners, {})
+  assert.deepEqual(sourceConflicts(), [])
+})
+
+test('declareSource: 同 id 同定义的不同 owner 合并能力并集且不冲突', () => {
+  assert.deepEqual(declareSource('plugin-a', { ...atA, capabilities: ['models.list'] }), [])
+  assert.deepEqual(
+    declareSource('plugin-b', { ...atA, label: 'Gateway B', capabilities: ['text.generate'] }),
+    []
+  )
+  const view = sourceView()
+  assert.deepEqual(view.conflicts, [])
+  assert.equal(findSource(sourceId)?.baseUrl, atA.baseUrl)
+  assert.equal(findSource(sourceId)?.label, atA.label)
+  assert.deepEqual(
+    [...(findSource(sourceId)?.capabilities ?? [])],
+    ['text.generate', 'models.list']
+  )
+  assert.deepEqual(view.owners[sourceId], ['plugin-a', 'plugin-b'])
+  assert.deepEqual(view.matrix['text.generate'], [sourceId])
+  assert.deepEqual(view.matrix['models.list'], [sourceId])
+  assert.deepEqual(
+    declareSource('plugin-b', { ...atA, label: 'Gateway B', capabilities: ['text.generate'] }),
+    []
+  )
+  assert.deepEqual(sourceConflicts(), [])
 })
 
 const createContext = (id: string, capabilities: CoreCapabilityId[]) => {
