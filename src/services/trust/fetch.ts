@@ -76,12 +76,24 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isFilled = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== ''
 
+/** 清单路径拒绝反斜杠与 ASCII 控制字符（含 DEL），避免跨平台解释分歧 */
+const hasUnsafePathChar = (value: string): boolean => {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code === 0x5c || code <= 0x1f || code === 0x7f) {
+      return true
+    }
+  }
+  return false
+}
+
 /** 只接受清单内的相对路径，避免清单把校验指向站外地址 */
 const isRelativePath = (value: string): boolean =>
   value !== '' &&
   !value.startsWith('/') &&
   !value.includes('..') &&
-  !/^[a-z][a-z0-9+.-]*:/i.test(value)
+  !/^[a-z][a-z0-9+.-]*:/i.test(value) &&
+  !hasUnsafePathChar(value)
 
 /** 清单登记的 eec 路径里取合集目录名；路径不足两级时返回空串 */
 const collectionDirOf = (eecPath: string): string => {
