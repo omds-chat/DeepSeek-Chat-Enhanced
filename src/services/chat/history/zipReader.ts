@@ -111,7 +111,13 @@ const decodePath = (bytes: Uint8Array, flags: number) => {
   if (!(flags & 0x800) && bytes.some((byte) => byte > 0x7f)) {
     invalid()
   }
-  const path = new TextDecoder('utf-8', { fatal: true }).decode(bytes).normalize('NFC')
+  let decoded: string
+  try {
+    decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return invalid()
+  }
+  const path = decoded.normalize('NFC')
   if (!path || path.includes('\\') || path.includes('\0') || /^[A-Za-z]:/.test(path)) {
     invalid()
   }
@@ -298,6 +304,21 @@ export type ArchiveEntry = {
 }
 
 /**
+ * 损坏的 DEFLATE 流由 fflate 抛普通 Error，统一按归档错误上报。
+ * 输出超出声明大小时 append 抛出的 ArchiveError 原样继续抛出。
+ */
+const pushInflate = (inflate: Inflate, chunk: Uint8Array, final: boolean) => {
+  try {
+    inflate.push(chunk, final)
+  } catch (error) {
+    if (error instanceof ArchiveError) {
+      throw error
+    }
+    invalid()
+  }
+}
+
+/**
  * 按物理顺序枚举文件，校验并跳过目录。各文件可按需逐块读取并校验 CRC。
  * 数据块可能共享读窗口，请勿修改。
  */
@@ -341,13 +362,17 @@ export async function* readArchive(file: File): AsyncGenerator<ArchiveEntry> {
         }
         for (let cursor = 0; cursor < chunk.length; cursor += INFLATE_CHUNK_BYTES) {
           const sliceEnd = Math.min(cursor + INFLATE_CHUNK_BYTES, chunk.length)
-          inflate.push(chunk.subarray(cursor, sliceEnd), offset + sliceEnd === entry.compressedSize)
+          pushInflate(
+            inflate,
+            chunk.subarray(cursor, sliceEnd),
+            offset + sliceEnd === entry.compressedSize
+          )
           // yield 暂停解压，等待调用方完成异步写入；不缓存整个条目。
           yield* pending.splice(0)
         }
       }
       if (inflate && entry.compressedSize === 0) {
-        inflate.push(new Uint8Array(), true)
+        pushInflate(inflate, new Uint8Array(), true)
         yield* pending.splice(0)
       }
       if (written !== entry.size || (crc ^ 0xffffffff) >>> 0 !== entry.crc) {
