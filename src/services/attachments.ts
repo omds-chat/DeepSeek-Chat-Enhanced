@@ -248,7 +248,11 @@ const MIME_BY_EXT: Record<string, string> = {
 }
 
 /** 取文件的 MIME：优先用浏览器给出的类型，缺失时按扩展名推断 */
-export const resolveMimeType = (file: File) => file.type || MIME_BY_EXT[getFileExt(file.name)] || ''
+const lookupByExt = (map: Record<string, string>, ext: string): string =>
+  Object.hasOwn(map, ext) ? map[ext] : ''
+
+export const resolveMimeType = (file: File) =>
+  file.type || lookupByExt(MIME_BY_EXT, getFileExt(file.name))
 
 /**
  * 展示用后缀映射：决定缩略图与打开方式。
@@ -280,7 +284,8 @@ const VIEW_TYPE_BY_EXT: Record<string, string> = {
 }
 
 /** 展示类型（MIME 形态）；未知后缀返回空串 */
-export const getFileViewType = (name: string): string => VIEW_TYPE_BY_EXT[getFileExt(name)] ?? ''
+export const getFileViewType = (name: string): string =>
+  lookupByExt(VIEW_TYPE_BY_EXT, getFileExt(name))
 
 export const isImage = (mimeType: string) => mimeType.startsWith('image/')
 
