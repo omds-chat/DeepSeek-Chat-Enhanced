@@ -115,7 +115,8 @@ export const zh = {
   confirm: '确定',
   apiKeyInvalid: 'API Key 无效，请检查是否复制完整，或前往 DeepSeek 开放平台重新创建后重试',
   apiKeyNetworkError: '网络请求失败，请检查网络连接后重试',
-  apiKeyVerificationFailed: '校验失败：{message}。请稍后重试，或前往 DeepSeek 开放平台检查 API Key 与账户状态',
+  apiKeyVerificationFailed:
+    '校验失败：{message}。请稍后重试，或前往 DeepSeek 开放平台检查 API Key 与账户状态',
   historyImport: '导入历史对话',
   historyImportConfirm: '确认导入',
   historyImportConfirmDescription: '上传的历史对话会覆盖当前所有对话记录，是否确认导入？',
@@ -142,6 +143,8 @@ export const zh = {
     '确认后将覆盖以下偏好：{fields}。不包含 API Key、聊天记录、插件及其数据、资产包、供应端点配置或其他界面状态。',
   preferencesImportNoChanges: '文件中的偏好与当前设置一致，确认后不会改变现有偏好。',
   preferencesImportSuccess: '用户偏好已导入',
+  preferencesImportNotPersisted:
+    '偏好已应用到当前页面，但浏览器存储写入失败，刷新后可能恢复原值或丢失本次更改。',
   preferencesImportFailed: '导入失败，请检查文件后重试',
   preferencesImportErrorJson: '文件不是有效的 JSON',
   preferencesImportErrorFormat: '这不是用户偏好导出文件',
@@ -299,8 +302,7 @@ export const zh = {
   pluginBuiltinUninstallHint: '内置插件由宿主装载，不可卸载',
   pluginUninstallDescription: '卸载 {name} 后它的功能会立即停止',
   pluginUninstallKeepDataHint: '卸载不会删除插件的本地数据。',
-  pluginUninstalledDataKept:
-    '插件已卸载，本地遗留数据已保留；如需清理请在设置 → 数据管理中处理。',
+  pluginUninstalledDataKept: '插件已卸载，本地遗留数据已保留；如需清理请在设置 → 数据管理中处理。',
   pluginUninstallFailed: '插件 {id} 卸载失败',
   pluginUninstallRejected: '插件 {id} 卸载被拒：{reason}',
   pluginDeactivateRejected: '插件 {id} 停用被拒：{reason}',
@@ -385,7 +387,8 @@ export const zh = {
   pluginMarketTrustTrusted: '可信',
   pluginMarketTrustUntrusted: '不可信',
   pluginMarketTrustUnverified: '未登记',
-  pluginMarketTrustUntrustedHint: '来源信任校验未通过（{reason}），仍可安装，请自行判断是否继续使用',
+  pluginMarketTrustUntrustedHint:
+    '来源信任校验未通过（{reason}），仍可安装，请自行判断是否继续使用',
   pluginMarketNotListed: '未在官方清单登记',
   pluginMarketCatalogUnverified: '目录数据未校验',
   pluginMarketSkippedNotice: '{count} 条目录条目被跳过：插件名或作者名不可用作路径段，或条目重复',
@@ -489,7 +492,8 @@ export const zh = {
   sessionPanelShow: '展开会话面板',
   sessionPanelHide: '收起会话面板',
   backToBottom: '回到底部',
-  trustListRootMismatch: '插件来源的信任数据与当前版本不一致，已跳过来源信任校验，请自行判断是否继续使用',
+  trustListRootMismatch:
+    '插件来源的信任数据与当前版本不一致，已跳过来源信任校验，请自行判断是否继续使用',
   trustListCollectionsUntrusted:
     '插件来源 {ids}（共 {count} 个）无法确认可信，已标记为不可信，请自行判断是否继续使用',
   trustListCollectionsRevoked:

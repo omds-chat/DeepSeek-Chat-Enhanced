@@ -705,9 +705,7 @@ const ImportHistory = ({
     <SettingCell
       className={progress ? styles.importing : undefined}
       label={t('historyImport')}
-      description={
-        choosing ? t('historyImportConfirmDescription') : t('historyImportDescription')
-      }
+      description={choosing ? t('historyImportConfirmDescription') : t('historyImportDescription')}
       status={historyImport.status}
       action={
         <>
@@ -968,9 +966,13 @@ const usePreferencesImport = () => {
       return
     }
     window.clearTimeout(confirmTimer.current)
-    applyPreferences(pending.preferences)
+    const persisted = applyPreferences(pending.preferences)
     setPending(null)
-    setStatus({ key: 'preferencesImportSuccess' })
+    setStatus(
+      persisted
+        ? { key: 'preferencesImportSuccess' }
+        : { key: 'preferencesImportNotPersisted', error: true }
+    )
   }
 
   return { pending, status, reading, choose, cancel, confirm }
@@ -1016,12 +1018,7 @@ const PreferencesImport = ({ disabled }: { disabled: boolean }) => {
           />
           {pending !== null ? (
             <>
-              <Button
-                variant="outlined"
-                size="m"
-                className={styles.cellButton}
-                onClick={cancel}
-              >
+              <Button variant="outlined" size="m" className={styles.cellButton} onClick={cancel}>
                 {t('cancel')}
               </Button>
               <Button

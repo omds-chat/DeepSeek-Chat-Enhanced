@@ -149,8 +149,11 @@ export const en = {
   preferencesImportConfirm: 'Import',
   preferencesImportConfirmDescription:
     'Importing will overwrite these preferences: {fields}. The API Key, chat history, plugins or their data, asset packages, provider endpoint settings, and other interface state are not included.',
-  preferencesImportNoChanges: 'The preferences in this file match your current settings, so importing will not change anything.',
+  preferencesImportNoChanges:
+    'The preferences in this file match your current settings, so importing will not change anything.',
   preferencesImportSuccess: 'User preferences imported',
+  preferencesImportNotPersisted:
+    'Preferences were applied to this page, but writing to browser storage failed. Refreshing may restore the previous values or lose these changes.',
   preferencesImportFailed: 'Import failed. Check the file and try again.',
   preferencesImportErrorJson: 'The file is not valid JSON.',
   preferencesImportErrorFormat: 'This is not a user preferences export file.',
@@ -218,7 +221,8 @@ export const en = {
   latestReminderLanguage: 'English',
   settingsLocaleZhCN: 'Simplified Chinese',
   settingsLocaleEnUS: 'English',
-  pluginBypassDetected: 'A call bypassed the plugin engine to reach the core; blocked: {capability}',
+  pluginBypassDetected:
+    'A call bypassed the plugin engine to reach the core; blocked: {capability}',
   pluginInstallRejected: 'Plugin {id} failed to install: {reason}',
   pluginActivateFailed: 'Plugin {id} failed to start: {reason}',
   pluginActivateMissingDependency:
@@ -327,10 +331,8 @@ export const en = {
   pluginEnableBlockedHint: 'Missing dependency {id}; install and enable it first',
   pluginReasonInvalidManifest: 'The plugin manifest is not valid',
   pluginReasonUnknownCapability: 'The plugin requested a capability the engine does not support',
-  pluginReasonUnknownMount:
-    'The plugin requested a mount point the engine does not support',
-  pluginReasonUnknownSlot:
-    'The manifest declares a slot outside the host slot enumeration',
+  pluginReasonUnknownMount: 'The plugin requested a mount point the engine does not support',
+  pluginReasonUnknownSlot: 'The manifest declares a slot outside the host slot enumeration',
   pluginReasonIncompatibleVersion: 'The plugin is not compatible with this dsc version',
   pluginReasonDuplicate: 'A plugin with the same id is already installed',
   pluginReasonConflict: 'The plugin conflicts with an installed plugin',
@@ -427,7 +429,8 @@ export const en = {
     'Updating uninstalls the old version and installs the latest one; the local data of the plugin is kept',
   pluginUpdated: 'Plugin {name} updated to {version}',
   pluginUpdateFailed: 'Plugin {name} failed to update: {reason}',
-  pluginUpdateUnavailable: 'Plugin {name} has no usable version information, so it cannot be updated',
+  pluginUpdateUnavailable:
+    'Plugin {name} has no usable version information, so it cannot be updated',
   pluginUpdateUnloadFailed: 'Plugin {name} could not be uninstalled before updating',
   pluginReinstallConfirm: 'Confirm reinstall',
   pluginReinstallHint:
@@ -443,10 +446,10 @@ export const en = {
     'This source is maintained by dsc and its signature check passed',
   pluginMarketCountNotice:
     'This source enables download counting: installing sends the plugin name and the request time to the source',
-  pluginMarketCountIpNotice:
-    'This source records the requesting IP; the client does not report it',
+  pluginMarketCountIpNotice: 'This source records the requesting IP; the client does not report it',
   pluginMarketInstallConfirm: 'Confirm install',
-  pluginMarketInstallUnavailable: 'Plugin {id} has no version information, so it cannot be installed',
+  pluginMarketInstallUnavailable:
+    'Plugin {id} has no version information, so it cannot be installed',
   pluginInstallFromUrl: 'Install from URL',
   pluginInstallUrlLabel: 'Plugin artifact URL',
   pluginInstallUrlPlaceholder: 'https://example.com/plugin.js',

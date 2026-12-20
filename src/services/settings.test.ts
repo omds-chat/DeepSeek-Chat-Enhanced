@@ -7,7 +7,18 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import { APP_NAME } from '../brand.js'
 import type { PreferencesSnapshot } from './preferences.js'
-import { applyPreferences, sourceEndpointPolicy, useSettings } from './settings.js'
+import {
+  applyPreferences,
+  setAllowLanHttp,
+  setLocale,
+  setLocation,
+  setSearch,
+  setThemePreference,
+  setThinking,
+  setTtsVoice,
+  sourceEndpointPolicy,
+  useSettings,
+} from './settings.js'
 
 const prefKey = (name: string): string => `${APP_NAME}:${name}`
 
@@ -50,10 +61,26 @@ const BASELINE_STATE = {
   siderCollapsed: false,
 }
 
-type FakeStorageOptions = {
-  throwOnSet?: boolean
-  throwOnRemove?: boolean
+/** 已存在于存储中的基线值，用于确认失败的写入不会覆盖原值。 */
+const STORED_BASELINE: Record<string, string> = {
+  [PREF_KEYS.locale]: 'zh-CN',
+  [PREF_KEYS.themePreference]: 'system',
+  [PREF_KEYS.location]: '{"region":"CN"}',
+  [PREF_KEYS.ttsVoice]: 'stella',
+  [PREF_KEYS.thinking]: 'false',
+  [PREF_KEYS.search]: 'false',
+  [PREF_KEYS.allowLanHttp]: 'false',
 }
+
+type ThrowOnKey = boolean | ((key: string) => boolean)
+
+type FakeStorageOptions = {
+  throwOnSet?: ThrowOnKey
+  throwOnRemove?: ThrowOnKey
+}
+
+const shouldThrow = (option: ThrowOnKey | undefined, key: string): boolean =>
+  typeof option === 'function' ? option(key) : option === true
 
 const createFakeStorage = (initial: Record<string, string>, options: FakeStorageOptions) => {
   const entries = new Map<string, string>(Object.entries(initial))
@@ -67,13 +94,13 @@ const createFakeStorage = (initial: Record<string, string>, options: FakeStorage
     getItem: (key: string) => entries.get(key) ?? null,
     key: (index: number) => Array.from(entries.keys())[index] ?? null,
     removeItem: (key: string) => {
-      if (options.throwOnRemove) {
+      if (shouldThrow(options.throwOnRemove, key)) {
         throw new Error('storage remove failed')
       }
       entries.delete(key)
     },
     setItem: (key: string, value: string) => {
-      if (options.throwOnSet) {
+      if (shouldThrow(options.throwOnSet, key)) {
         throw new Error('storage quota exceeded')
       }
       entries.set(key, String(value))
@@ -131,7 +158,7 @@ afterEach(() => {
 })
 
 test('完整快照更新七项设置状态并写入对应的 localStorage 键', () => {
-  applyPreferences(FULL)
+  assert.equal(applyPreferences(FULL), true)
 
   const state = useSettings.getState()
   assert.equal(state.locale, 'en-US')
@@ -153,6 +180,56 @@ test('完整快照更新七项设置状态并写入对应的 localStorage 键', 
   assert.equal(entries.get(PREF_KEYS.search), 'true')
   assert.equal(entries.get(PREF_KEYS.allowLanHttp), 'true')
   assert.deepEqual([...entries.keys()].sort(), Object.values(PREF_KEYS).sort())
+})
+
+test('七个 setter 写入成功时返回 true，并同步更新状态与存储', () => {
+  assert.equal(setLocale('en-US'), true)
+  assert.equal(useSettings.getState().locale, 'en-US')
+  assert.equal(entries.get(PREF_KEYS.locale), 'en-US')
+
+  assert.equal(setThemePreference('dark'), true)
+  assert.equal(useSettings.getState().themePreference, 'dark')
+  assert.equal(entries.get(PREF_KEYS.themePreference), 'dark')
+
+  assert.equal(setLocation(FULL.location), true)
+  assert.deepEqual(useSettings.getState().location, {
+    region: 'CN',
+    province: '110000',
+    city: '110100',
+  })
+  assert.equal(
+    entries.get(PREF_KEYS.location),
+    '{"region":"CN","province":"110000","city":"110100"}'
+  )
+
+  assert.equal(setTtsVoice('tide'), true)
+  assert.equal(useSettings.getState().ttsVoice, 'tide')
+  assert.equal(entries.get(PREF_KEYS.ttsVoice), 'tide')
+
+  assert.equal(setThinking(true), true)
+  assert.equal(useSettings.getState().thinking, true)
+  assert.equal(entries.get(PREF_KEYS.thinking), 'true')
+
+  assert.equal(setSearch(true), true)
+  assert.equal(useSettings.getState().search, true)
+  assert.equal(entries.get(PREF_KEYS.search), 'true')
+
+  assert.equal(setAllowLanHttp(true), true)
+  assert.equal(useSettings.getState().allowLanHttp, true)
+  assert.equal(entries.get(PREF_KEYS.allowLanHttp), 'true')
+
+  assert.equal(setLocation(null), true)
+  assert.equal(useSettings.getState().location, null)
+  assert.equal(entries.has(PREF_KEYS.location), false)
+})
+
+test('removeItem 成功时 applyPreferences 返回 true，并清空内存与存储中的位置', () => {
+  entries = installStorage({ [PREF_KEYS.location]: STORED_BASELINE[PREF_KEYS.location] })
+
+  assert.equal(applyPreferences({ ...FULL, location: null }), true)
+  assert.equal(useSettings.getState().location, null)
+  assert.equal(entries.has(PREF_KEYS.location), false)
+  assert.equal(entries.get(PREF_KEYS.locale), 'en-US')
 })
 
 test('恢复偏好不改动 API Key、侧边栏状态与无关的 localStorage 键', () => {
@@ -210,11 +287,15 @@ test('浏览器语言规则同样作用于非 CN 地区：中文浏览器丢弃�
   assert.equal(entries.has(PREF_KEYS.location), false)
 })
 
-test('setItem 抛错时不抛出未捕获异常，七项状态更新仍然完成', () => {
-  const failing = installStorage({}, { throwOnSet: true, throwOnRemove: true })
+test('setItem 抛错时返回 false 且不抛出异常，七项状态更新而原存储保持不变', () => {
+  const failing = installStorage(STORED_BASELINE, { throwOnSet: true, throwOnRemove: true })
   useSettings.setState({ ...BASELINE_STATE, allowLanHttp: false })
 
-  assert.doesNotThrow(() => applyPreferences(FULL))
+  let persisted = true
+  assert.doesNotThrow(() => {
+    persisted = applyPreferences(FULL)
+  })
+  assert.equal(persisted, false)
 
   const state = useSettings.getState()
   assert.equal(state.locale, 'en-US')
@@ -224,7 +305,84 @@ test('setItem 抛错时不抛出未捕获异常，七项状态更新仍然完成
   assert.equal(state.thinking, true)
   assert.equal(state.search, true)
   assert.equal(state.allowLanHttp, true)
-  assert.equal(failing.size, 0)
+  assert.deepEqual(Object.fromEntries(failing), STORED_BASELINE)
+})
+
+test('七个 setter 写入失败时返回 false，仍更新内存且不覆盖原有存储', () => {
+  const failing = installStorage(STORED_BASELINE, { throwOnSet: true, throwOnRemove: true })
+
+  assert.equal(setLocale('en-US'), false)
+  assert.equal(useSettings.getState().locale, 'en-US')
+  assert.equal(setThemePreference('dark'), false)
+  assert.equal(useSettings.getState().themePreference, 'dark')
+  assert.equal(setLocation(FULL.location), false)
+  assert.deepEqual(useSettings.getState().location, {
+    region: 'CN',
+    province: '110000',
+    city: '110100',
+  })
+  assert.equal(setTtsVoice('tide'), false)
+  assert.equal(useSettings.getState().ttsVoice, 'tide')
+  assert.equal(setThinking(true), false)
+  assert.equal(useSettings.getState().thinking, true)
+  assert.equal(setSearch(true), false)
+  assert.equal(useSettings.getState().search, true)
+  assert.equal(setAllowLanHttp(true), false)
+  assert.equal(useSettings.getState().allowLanHttp, true)
+  assert.equal(setLocation(null), false)
+  assert.equal(useSettings.getState().location, null)
+  assert.deepEqual(Object.fromEntries(failing), STORED_BASELINE)
+})
+
+test('首项 setItem 失败不短路：返回 false，其余六项写入且七项内存全部更新', () => {
+  const failing = installStorage(STORED_BASELINE, {
+    throwOnSet: (key) => key === PREF_KEYS.locale,
+  })
+
+  assert.equal(applyPreferences(FULL), false)
+
+  const state = useSettings.getState()
+  assert.equal(state.locale, 'en-US')
+  assert.equal(state.themePreference, 'dark')
+  assert.deepEqual(state.location, { region: 'CN', province: '110000', city: '110100' })
+  assert.equal(state.ttsVoice, 'tide')
+  assert.equal(state.thinking, true)
+  assert.equal(state.search, true)
+  assert.equal(state.allowLanHttp, true)
+
+  assert.equal(failing.get(PREF_KEYS.locale), STORED_BASELINE[PREF_KEYS.locale])
+  assert.equal(failing.get(PREF_KEYS.themePreference), 'dark')
+  assert.equal(
+    failing.get(PREF_KEYS.location),
+    '{"region":"CN","province":"110000","city":"110100"}'
+  )
+  assert.equal(failing.get(PREF_KEYS.ttsVoice), 'tide')
+  assert.equal(failing.get(PREF_KEYS.thinking), 'true')
+  assert.equal(failing.get(PREF_KEYS.search), 'true')
+  assert.equal(failing.get(PREF_KEYS.allowLanHttp), 'true')
+})
+
+test('removeItem 失败不短路：返回 false，位置内存清空且旧存储保留，其余六项仍写入', () => {
+  const failing = installStorage(STORED_BASELINE, { throwOnRemove: true })
+
+  assert.equal(applyPreferences({ ...FULL, location: null }), false)
+
+  const state = useSettings.getState()
+  assert.equal(state.locale, 'en-US')
+  assert.equal(state.themePreference, 'dark')
+  assert.equal(state.location, null)
+  assert.equal(state.ttsVoice, 'tide')
+  assert.equal(state.thinking, true)
+  assert.equal(state.search, true)
+  assert.equal(state.allowLanHttp, true)
+
+  assert.equal(failing.get(PREF_KEYS.location), STORED_BASELINE[PREF_KEYS.location])
+  assert.equal(failing.get(PREF_KEYS.locale), 'en-US')
+  assert.equal(failing.get(PREF_KEYS.themePreference), 'dark')
+  assert.equal(failing.get(PREF_KEYS.ttsVoice), 'tide')
+  assert.equal(failing.get(PREF_KEYS.thinking), 'true')
+  assert.equal(failing.get(PREF_KEYS.search), 'true')
+  assert.equal(failing.get(PREF_KEYS.allowLanHttp), 'true')
 })
 
 test('sourceEndpointPolicy 随 allowLanHttp 的恢复结果变化', () => {

@@ -47,15 +47,17 @@ const read = (key: string) => {
   }
 }
 
-const write = (key: string, value: string | null) => {
+const write = (key: string, value: string | null): boolean => {
   try {
     if (value === null) {
       localStorage.removeItem(key)
     } else {
       localStorage.setItem(key, value)
     }
+    return true
   } catch {
     // 存储不可用时只在内存中生效
+    return false
   }
 }
 
@@ -112,25 +114,29 @@ export const useSettings = create<Settings>(() => ({
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
 }))
 
-export const setLocale = (locale: Locale) => {
-  write(KEYS.locale, locale)
+export const setLocale = (locale: Locale): boolean => {
+  const persisted = write(KEYS.locale, locale)
   useSettings.setState({ locale })
+  return persisted
 }
 
-export const setLocation = (value: UserLocation | null) => {
+export const setLocation = (value: UserLocation | null): boolean => {
   const location = normalizeLocation(value)
-  write(KEYS.location, location ? JSON.stringify(location) : null)
+  const persisted = write(KEYS.location, location ? JSON.stringify(location) : null)
   useSettings.setState({ location })
+  return persisted
 }
 
-export const setThemePreference = (themePreference: ThemePreference) => {
-  write(KEYS.themePreference, themePreference)
+export const setThemePreference = (themePreference: ThemePreference): boolean => {
+  const persisted = write(KEYS.themePreference, themePreference)
   useSettings.setState({ themePreference })
+  return persisted
 }
 
-export const setTtsVoice = (ttsVoice: TtsVoice) => {
-  write(KEYS.ttsVoice, ttsVoice)
+export const setTtsVoice = (ttsVoice: TtsVoice): boolean => {
+  const persisted = write(KEYS.ttsVoice, ttsVoice)
   useSettings.setState({ ttsVoice })
+  return persisted
 }
 
 export const setApiKey = (apiKey: string | null) => {
@@ -138,19 +144,22 @@ export const setApiKey = (apiKey: string | null) => {
   useSettings.setState({ apiKey })
 }
 
-export const setThinking = (thinking: boolean) => {
-  write(KEYS.thinking, String(thinking))
+export const setThinking = (thinking: boolean): boolean => {
+  const persisted = write(KEYS.thinking, String(thinking))
   useSettings.setState({ thinking })
+  return persisted
 }
 
-export const setSearch = (search: boolean) => {
-  write(KEYS.search, String(search))
+export const setSearch = (search: boolean): boolean => {
+  const persisted = write(KEYS.search, String(search))
   useSettings.setState({ search })
+  return persisted
 }
 
-export const setAllowLanHttp = (allowLanHttp: boolean) => {
-  write(KEYS.allowLanHttp, String(allowLanHttp))
+export const setAllowLanHttp = (allowLanHttp: boolean): boolean => {
+  const persisted = write(KEYS.allowLanHttp, String(allowLanHttp))
   useSettings.setState({ allowLanHttp })
+  return persisted
 }
 
 /**
@@ -170,12 +179,16 @@ export const setSiderCollapsed = (siderCollapsed: boolean) => {
  * 应用一份已校验的用户偏好；只覆盖白名单内的七项设置，不触碰 API Key、
  * 侧边栏状态、聊天、插件或供应端点配置。位置信息沿用加载时同一套浏览器语言规则。
  */
-export const applyPreferences = (preferences: PreferencesSnapshot): void => {
-  setLocale(preferences.locale)
-  setThemePreference(preferences.themePreference)
-  setLocation(locationForBrowser(preferences.location))
-  setTtsVoice(preferences.ttsVoice)
-  setThinking(preferences.thinking)
-  setSearch(preferences.search)
-  setAllowLanHttp(preferences.allowLanHttp)
+export const applyPreferences = (preferences: PreferencesSnapshot): boolean => {
+  /* 先收集七项写入结果，任一项失败也不跳过其余项的写入与内存更新。 */
+  const persisted = [
+    setLocale(preferences.locale),
+    setThemePreference(preferences.themePreference),
+    setLocation(locationForBrowser(preferences.location)),
+    setTtsVoice(preferences.ttsVoice),
+    setThinking(preferences.thinking),
+    setSearch(preferences.search),
+    setAllowLanHttp(preferences.allowLanHttp),
+  ]
+  return persisted.every(Boolean)
 }
