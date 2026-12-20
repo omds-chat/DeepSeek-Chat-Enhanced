@@ -330,7 +330,7 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | 重置 | `reset` / `resetAll` 删除当前映射基址的 source credential(只删 `[sourceId, 规范化 baseUrl]` 这一个键,不碰其它基址与 `plugin-secret:` 键);`resetAll` 先按重置前的覆盖值解析全部映射,避免先删 baseUrl 覆盖导致清错基址。清除落盘失败时 `reset` 返回 `invalid-input` 且不广播;`resetAll` 同样返回失败,保留失败映射所依赖的 baseUrl 覆盖供重试,不广播未清除成功的字段 |
 | 失败 | 映射存在但调用插件不是该 `sourceId` 的当前生效 owner,或基址为空、非法、无法解析时,`set` 与 `reset` 返回 `invalid-input`,不写也不清;此时 `secretConfigured` 为 false |
 | 基址变化 | 不自动迁移或清理旧凭证:改 `baseUrl` 后按新基址读不到旧 Key,旧基址记录仍保留,同 `sourceId` 的旧记录会让新基址读取得到 `stale`;`reset` 只清当前基址,旧基址记录需切回该基址再 reset |
-| 无映射 | 不带 `sourceCredential` 的 secret 保持原行为:写 `plugin-secret:<pluginId>:<fieldKey>`,读取与重置也只作用于该键空间 |
+| 无映射 | 不带 `sourceCredential` 的 secret 保持原行为:写 `plugin-secret:<pluginId>:<fieldKey>`,读取与重置也只作用于该键空间。清除落盘失败时保留内存镜像与 DB 记录,`reset` 返回 `invalid-input` 且不广播;`resetAll` 返回失败且不广播该字段,其余字段照常重置并广播,可重试 |
 
 映射只对 `settings:surface` 的 secret 写入生效;页面型槽位的表单复用同一字段校验,但不经 `pluginSettings.set` 写凭证。
 

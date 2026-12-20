@@ -6,6 +6,8 @@ import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import type { CoreSourceDescriptor } from '../dsc-core/source-catalog.js'
 import {
+  clearPluginSecret,
+  clearPluginSecrets,
   clearSourceCredential,
   isCredentialStorageDegraded,
   readPluginSecretConfigured,
@@ -549,5 +551,173 @@ test('set: 映射与无映射 secret 落盘失败返回 invalid-input, 不广播
   assert.deepEqual(await facade.set('token', 'token-retry'), { ok: true })
   assert.equal(events.length, 2)
   assert.equal((await readSourceCredential(sourceId, baseUrl)).credential?.apiKey, 'key-retry')
+  release()
+})
+
+test('clearPluginSecret: DB 删除失败返回 ok:false 并保留内存与 DB 记录, 重试成功才清除', async () => {
+  const pluginId = 'secret-clear-failure-plugin'
+  const fieldKey = 'token'
+  assert.deepEqual(await writePluginSecret(pluginId, fieldKey, 'secret-clear-old'), { ok: true })
+  fakeIndexedDB.deleteError = new Error('delete failed')
+  assert.deepEqual(await clearPluginSecret(pluginId, fieldKey), { ok: false, reason: 'delete failed' })
+  assert.equal(isCredentialStorageDegraded(), true)
+  assert.equal(await readPluginSecretConfigured(pluginId, fieldKey), true)
+  fakeIndexedDB.getError = new Error('read failed')
+  assert.equal(await readPluginSecretConfigured(pluginId, fieldKey), true)
+  fakeIndexedDB.getError = null
+  fakeIndexedDB.deleteError = null
+  assert.deepEqual(await clearPluginSecret(pluginId, fieldKey), { ok: true })
+  assert.equal(await readPluginSecretConfigured(pluginId, fieldKey), false)
+  fakeIndexedDB.getError = new Error('read failed')
+  assert.equal(await readPluginSecretConfigured(pluginId, fieldKey), false)
+  fakeIndexedDB.getError = null
+  assert.deepEqual(await clearPluginSecret(pluginId, fieldKey), { ok: true })
+})
+
+test('clearPluginSecrets: 批量清理逐项尝试, 失败项保留原值, 重试后可全部清除', async () => {
+  const pluginId = 'secret-batch-clear-plugin'
+  assert.deepEqual(await writePluginSecret(pluginId, 'first', 'secret-first'), { ok: true })
+  assert.deepEqual(await writePluginSecret(pluginId, 'second', 'secret-second'), { ok: true })
+  fakeIndexedDB.deleteError = new Error('delete failed')
+  await clearPluginSecrets(pluginId, ['first', 'second'])
+  assert.equal(await readPluginSecretConfigured(pluginId, 'first'), true)
+  assert.equal(await readPluginSecretConfigured(pluginId, 'second'), true)
+  fakeIndexedDB.getError = new Error('read failed')
+  assert.equal(await readPluginSecretConfigured(pluginId, 'first'), true)
+  assert.equal(await readPluginSecretConfigured(pluginId, 'second'), true)
+  fakeIndexedDB.getError = null
+  fakeIndexedDB.deleteError = null
+  await clearPluginSecrets(pluginId, ['first', 'second'])
+  assert.equal(await readPluginSecretConfigured(pluginId, 'first'), false)
+  assert.equal(await readPluginSecretConfigured(pluginId, 'second'), false)
+})
+
+test('reset: 无映射 secret 清除落盘失败返回 invalid-input, 不广播且其它覆盖保持, 重试成功', async () => {
+  const pluginId = 'unmapped-reset-failure-plugin'
+  const facade = register(pluginId, [
+    { key: 'token', type: 'secret', label: 'Token' },
+    {
+      key: 'mode',
+      type: 'select',
+      label: 'Mode',
+      default: 'a',
+      options: [
+        { value: 'a', label: 'A' },
+        { value: 'b', label: 'B' },
+      ],
+    },
+  ])
+  assert.deepEqual(await facade.set('token', 'legacy-secret'), { ok: true })
+  assert.deepEqual(await facade.set('mode', 'b'), { ok: true })
+  const events: SettingsChange[] = []
+  const release = subscribeSettingsChange(
+    pluginId,
+    (change) => {
+      events.push(change)
+    },
+    (message) => {
+      throw new Error('unexpected settings log: ' + message)
+    }
+  )
+  fakeIndexedDB.deleteError = new Error('delete failed')
+  assert.deepEqual(await facade.reset('token'), {
+    ok: false,
+    code: 'invalid-input',
+    detail: 'delete failed',
+  })
+  assert.deepEqual(events, [])
+  assert.equal(await readPluginSecretConfigured(pluginId, 'token'), true)
+  fakeIndexedDB.getError = new Error('read failed')
+  assert.equal(await readPluginSecretConfigured(pluginId, 'token'), true)
+  fakeIndexedDB.getError = null
+  assert.deepEqual(await pluginSettingOverridesForPlugin(pluginId), {
+    token: { overridden: false, secretConfigured: true },
+    mode: { overridden: true },
+  })
+  const views = await facade.values()
+  assert.equal(views.find((view) => view.key === 'token')?.secretConfigured, true)
+  assert.equal(views.find((view) => view.key === 'mode')?.value, 'b')
+  fakeIndexedDB.deleteError = null
+  assert.deepEqual(await facade.reset('token'), { ok: true })
+  assert.equal(events.length, 1)
+  assert.deepEqual(events[0], {
+    pluginId,
+    keys: ['token'],
+    changes: [{ key: 'token', kind: 'reset', overridden: false, secretConfigured: false }],
+  })
+  assert.equal(await readPluginSecretConfigured(pluginId, 'token'), false)
+  assert.equal((await facade.values()).find((view) => view.key === 'mode')?.value, 'b')
+  release()
+})
+
+test('resetAll: 无映射 secret 清除失败返回失败且不广播假 reset, 其它字段照常重置, 重试成功', async () => {
+  const pluginId = 'unmapped-resetall-failure-plugin'
+  const facade = register(pluginId, [
+    { key: 'token', type: 'secret', label: 'Token' },
+    {
+      key: 'mode',
+      type: 'select',
+      label: 'Mode',
+      default: 'a',
+      options: [
+        { value: 'a', label: 'A' },
+        { value: 'b', label: 'B' },
+      ],
+    },
+    { key: 'label', type: 'text', label: 'Label', default: 'default-label', maxLength: 50 },
+  ])
+  assert.deepEqual(await facade.set('token', 'legacy-secret'), { ok: true })
+  assert.deepEqual(await facade.set('mode', 'b'), { ok: true })
+  assert.deepEqual(await facade.set('label', 'custom-label'), { ok: true })
+  const events: SettingsChange[] = []
+  const release = subscribeSettingsChange(
+    pluginId,
+    (change) => {
+      events.push(change)
+    },
+    (message) => {
+      throw new Error('unexpected settings log: ' + message)
+    }
+  )
+  fakeIndexedDB.deleteError = new Error('delete failed')
+  assert.deepEqual(await facade.resetAll(), {
+    ok: false,
+    code: 'invalid-input',
+    detail: 'delete failed',
+  })
+  assert.equal(events.length, 1)
+  assert.deepEqual(events[0], {
+    pluginId,
+    keys: ['mode', 'label'],
+    changes: [
+      { key: 'mode', kind: 'reset', overridden: false },
+      { key: 'label', kind: 'reset', overridden: false },
+    ],
+  })
+  assert.equal(await readPluginSecretConfigured(pluginId, 'token'), true)
+  fakeIndexedDB.getError = new Error('read failed')
+  assert.equal(await readPluginSecretConfigured(pluginId, 'token'), true)
+  fakeIndexedDB.getError = null
+  assert.deepEqual(await pluginSettingOverridesForPlugin(pluginId), {
+    token: { overridden: false, secretConfigured: true },
+    mode: { overridden: false },
+    label: { overridden: false },
+  })
+  const views = await facade.values()
+  assert.equal(views.find((view) => view.key === 'token')?.secretConfigured, true)
+  assert.equal(views.find((view) => view.key === 'mode')?.value, 'a')
+  assert.equal(views.find((view) => view.key === 'label')?.value, 'default-label')
+  fakeIndexedDB.deleteError = null
+  assert.deepEqual(await facade.resetAll(), { ok: true })
+  assert.equal(events.length, 2)
+  assert.deepEqual(events[1], {
+    pluginId,
+    keys: ['token'],
+    changes: [{ key: 'token', kind: 'reset', overridden: false, secretConfigured: false }],
+  })
+  const after = await facade.values()
+  assert.equal(after.find((view) => view.key === 'token')?.secretConfigured, false)
+  assert.equal(after.find((view) => view.key === 'mode')?.value, 'a')
+  assert.equal(after.find((view) => view.key === 'label')?.value, 'default-label')
   release()
 })

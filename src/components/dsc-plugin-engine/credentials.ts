@@ -161,18 +161,29 @@ export const readPluginSecretConfigured = async (
   }
 }
 
-/** 清除插件设置的秘密值; 记录不存在时按成功处理 */
-export const clearPluginSecret = async (pluginId: string, fieldKey: string): Promise<void> => {
-  memory.delete(mirrorKey(secretSourceId(pluginId, fieldKey), SECRET_BASE_URL))
+/**
+ * 清除插件设置的秘密值; 记录不存在时按成功处理。
+ * 落盘删除失败时保留内存镜像与 DB 记录并返回失败, 由调用方决定是否广播状态变化。
+ */
+export const clearPluginSecret = async (
+  pluginId: string,
+  fieldKey: string
+): Promise<PluginSecretWriteResult> => {
+  const sourceId = secretSourceId(pluginId, fieldKey)
+  const key = mirrorKey(sourceId, SECRET_BASE_URL)
   const db = await openCredentialDB()
   if (!db) {
-    return
+    memory.delete(key)
+    return { ok: true }
   }
   try {
-    await db.delete(STORE, [secretSourceId(pluginId, fieldKey), SECRET_BASE_URL])
-  } catch {
+    await db.delete(STORE, [sourceId, SECRET_BASE_URL])
+  } catch (error) {
     degraded = true
+    return { ok: false, reason: describe(error) }
   }
+  memory.delete(key)
+  return { ok: true }
 }
 
 /** 按字段键清单批量清除一个插件的秘密值; 由卸载清理调用 */

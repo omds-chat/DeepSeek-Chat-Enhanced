@@ -746,7 +746,10 @@ export const pluginSettingsFacade = (pluginId: string): PluginSettingsFacade => 
         return { ok: true }
       }
       const before = await readPluginSecretConfigured(pluginId, key)
-      await clearPluginSecret(pluginId, key)
+      const cleared = await clearPluginSecret(pluginId, key)
+      if (!cleared.ok) {
+        return { ok: false, code: 'invalid-input', detail: cleared.reason }
+      }
       if (before) {
         announceSettingsChange(pluginId, [
           { key, kind: 'reset', overridden: false, secretConfigured: false },
@@ -825,7 +828,11 @@ export const pluginSettingsFacade = (pluginId: string): PluginSettingsFacade => 
           continue
         }
         const before = await readPluginSecretConfigured(pluginId, field.key)
-        await clearPluginSecret(pluginId, field.key)
+        const cleared = await clearPluginSecret(pluginId, field.key)
+        if (!cleared.ok) {
+          failure ??= cleared.reason
+          continue
+        }
         if (before) {
           changes.set(field.key, {
             key: field.key,

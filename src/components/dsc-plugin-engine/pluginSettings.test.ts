@@ -374,7 +374,7 @@ test('resetAll: 按重置前的覆盖值清理映射凭证, 并同时清理无�
   assert.deepEqual(await facade.set('base-url', baseB), { ok: true })
   assert.deepEqual(await facade.set('api-key', 'key-b'), { ok: true })
   assert.deepEqual(await facade.set('legacy-key', 'legacy-value'), { ok: true })
-  await facade.resetAll()
+  assert.deepEqual(await facade.resetAll(), { ok: true })
   assert.equal((await readSourceCredential(sourceId, baseB)).status, 'missing', '应清理覆盖后的基址记录')
   assert.equal((await readSourceCredential(sourceId, baseA)).status, 'missing')
   assert.equal(await readPluginSecretConfigured(pluginId, 'legacy-key'), false)

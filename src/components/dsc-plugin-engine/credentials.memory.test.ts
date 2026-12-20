@@ -31,6 +31,7 @@ test('无 IndexedDB: plugin secret 写入与清理走内存镜像', async () => 
   const pluginId = 'memory-only-secret-plugin'
   assert.deepEqual(await writePluginSecret(pluginId, 'token', ' secret-memory '), { ok: true })
   assert.equal(await readPluginSecretConfigured(pluginId, 'token'), true)
-  await clearPluginSecret(pluginId, 'token')
+  assert.deepEqual(await clearPluginSecret(pluginId, 'token'), { ok: true })
   assert.equal(await readPluginSecretConfigured(pluginId, 'token'), false)
+  assert.deepEqual(await clearPluginSecret(pluginId, 'token'), { ok: true })
 })
