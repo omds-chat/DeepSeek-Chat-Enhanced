@@ -84,7 +84,7 @@ dsc-core/
 | `tool.web-search` | 一次性结果 | 否 | 一次查询与结果条目 |
 | `tool.read-url` | 一次性结果 | 否 | 按地址取回正文 |
 
-`text.generate` 的请求体与既有发送路径逐字段一致:安全审核固定开启,阅读链接始终声明,联网搜索与标题生成按载荷开关声明,温度、核采样、输出上限与停止词只在载荷给出时出现。两条已落地能力都打到既有 DeepSeek 端点,请求头与流式解析沿用 `services/api/client.ts` 的同一份实现。
+`text.generate` 与 `models.list` 按 `format` 分派。`anthropic-messages` 保持既有 DeepSeek 发送路径:安全审核固定开启,阅读链接始终声明,联网搜索与标题生成按载荷开关声明,温度、核采样、输出上限与停止词只在载荷给出时出现,请求头与流式解析沿用 `services/api/client.ts` 的同一份实现。`openai-chat` 的 `text.generate` 向 `/v1/chat/completions` 发 POST,使用 `Authorization: Bearer` 与 JSON,固定 `stream: true`,把 `system`、`latest_reminder`、用户与助手消息转换成 Chat Completions 消息,并按载荷给出情况映射 `temperature`、`top_p`、`max_tokens`、`stop`;SSE 回流取 `delta.content` 为文本、`reasoning_content`(缺失时兼容 `reasoning`)为思考,按 `finish_reason` 给出停止原因,`[DONE]` 或正常结束都产出 `end`。`models.list` 在 `openai-chat` 下向 `/v1/models` 发 GET,解析 `data[].id`。`openai-chat` 下 `thinking`、`search`、`title` 被忽略且不发送,用户内容中的 `image`/`document` 文件块按 `unsupported` 明确拒绝,其余七项能力仍未落地。
 
 失败按 `CoreSourceError` 抛出,`reason` 取值为 `capability`(描述没有声明这项能力)、`credential`(凭证为空)、`endpoint`(基址不可用)与 `unsupported`(能力尚未落地)。凭证随调用给出,只在这一次调用里使用,不落盘,也不进入任何回流事件。
 

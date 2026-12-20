@@ -81,7 +81,11 @@ core 原本只按「插件能力」执行，识别的是数据形状（会话、
 - 基址先规范化再比较与执行：去首尾空白、主机转小写、去默认端口、去尾斜杠，带 query、hash 或内嵌用户名密码的地址直接拒绝。注册表的定义比对与执行期的地址拼接只看规范化后的字符串；否则同一份描述写两遍格式就会拼出非法地址。
 - 协议与主机的放行范围是宿主的策略，不是插件可申请的权限：默认只接受 https 与回环地址的 http；设置里的「允许局域网 http 供应端点」打开后，供应端点校验额外放行私有网段与其它非回环主机的 http。放行开关属于用户决策，端点描述里没有对应字段，插件也不能把这一项申请进清单。
 
-已落地的两项与既有 DeepSeek 发送路径逐字段一致：`text.generate` 打到 `/anthropic/v1/messages`，`models.list` 打到 `/models`，请求体字段、请求头与流式解析沿用同一份实现。描述的形态检查（id、展示名、格式、基址、能力清单、端点覆盖）只有一份实现，引擎与插件入口共用。
+已落地的两项按 `format` 分派。`anthropic-messages` 与既有 DeepSeek 发送路径逐字段一致：`text.generate` 打到 `/anthropic/v1/messages`，`models.list` 打到 `/models`，请求体字段、请求头与流式解析沿用同一份实现。描述的形态检查（id、展示名、格式、基址、能力清单、端点覆盖）只有一份实现，引擎与插件入口共用。
+
+`openai-chat` 的 `text.generate` 向 `/v1/chat/completions` 发 POST，使用 `Authorization: Bearer` 与 JSON 请求体，固定 `stream: true`；`system` 落成首条 system 消息，`latest_reminder` 落成原位置的独立 user 消息，assistant 文本块拼接为字符串，user 文本块落成 OpenAI 多段文本 content，`temperature`、`topP`、`maxTokens`、`stop` 只在载荷给出时分别映射为 `temperature`、`top_p`、`max_tokens`、`stop`。SSE 回流取 `choices[0].delta.content` 为文本、`reasoning_content`（缺失时兼容 `reasoning`）为思考，`finish_reason` 按 `stop`→`end_turn`、`length`→`max_tokens`、`tool_calls`/`function_call`→`tool_use`、`content_filter`→`refusal` 映射，其余取值与 `null` 为 `null`；收到 `[DONE]` 或流正常结束都产出 `end`。`openai-chat` 的 `models.list` 向 `/v1/models` 发 GET 并解析 `{ data: [{ id }] }`，只回传 id。非 2xx 抛带状态码与截断响应原文的 `ApiError`，回显的凭证先脱敏。
+
+`openai-chat` 当前只支持 `text.generate` 与 `models.list`。`thinking`、`search`、`title` 与安全审核、服务端工具属于 Anthropic/DeepSeek 专属请求字段，在 `openai-chat` 下被忽略且不发送，不映射为其它厂商参数；该格式的 `text.generate` 不产出 `title` 事件。`image`/`document` 的 `fileId` 没有通用 OpenAI 形态，出现在用户内容块中时按 `unsupported` 明确拒绝且不发请求，不静默丢弃。`reasoning.think` 等其余七项能力仍未落地，两种格式均按 `unsupported` 拒绝；`text.generate` 可在服务端主动下发 `reasoning_content`/`reasoning` 时回流 `thinking`，但这不等于 `reasoning.think` 已接通。
 
 ### 放行边界：只有供应端点读这份策略
 
@@ -105,7 +109,7 @@ core 原本只按「插件能力」执行，识别的是数据形状（会话、
 |:---:|:---:|:---:|:---:|
 | 选端点 | 引擎（`sources.ts`） | 取该能力在注册表里的第一个端点；本版不做用户选择 | `capability-unavailable` |
 | 读凭证 | 引擎（`credentials.ts`） | 按「端点 id + 规范化后的基址」读取，读到 `stale` 直接拒绝 | `credential-missing`、`credential-stale` |
-| 执行 | core（`source:run`） | 校验描述是否声明该能力、规范化基址，再组装请求并解析回流（当前只有 Anthropic 兼容协议的实现） | `capability-unavailable`、`endpoint-unreachable`、`protocol-error` |
+| 执行 | core（`source:run`） | 校验描述是否声明该能力、规范化基址，再按 `format` 分派 Anthropic Messages 或 OpenAI Chat Completions 的请求组装与回流解析 | `capability-unavailable`、`endpoint-unreachable`、`protocol-error` |
 | 归类 | 引擎（`providerRun.ts`） | 把 core 与协议层的失败折成插件可判定的错误码，原文留在 `detail` | `credential-rejected`、`protocol-error` |
 
 四处取舍：

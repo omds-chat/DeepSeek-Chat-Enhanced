@@ -1,6 +1,8 @@
-import { fetchModelList, streamMessageAt } from '../../services/api/client.js'
+import { ApiError, fetchModelList, streamMessageAt } from '../../services/api/client.js'
 import { serverTools } from '../../services/api/tools.js'
+import { readServerSentEvents } from '../../services/api/sse.js'
 import { sourceEndpointPolicy } from '../../services/settings.js'
+import { throwIfAborted } from '../../utils/abort.js'
 import type {
   CreateMessageRequest,
   FileBlockParam,
@@ -265,6 +267,346 @@ const listModels = async (
   return models.map((model) => ({ id: model.id }))
 }
 
+/** OpenAI Chat Completions 的文本内容段; 仅文本可无损转换 */
+type OpenAIChatTextPart = { readonly type: 'text'; readonly text: string }
+
+/** OpenAI Chat Completions 的消息; 仅声明本应用会生成的形态 */
+type OpenAIChatMessage =
+  | { readonly role: 'system'; readonly content: string }
+  | { readonly role: 'user'; readonly content: string | readonly OpenAIChatTextPart[] }
+  | { readonly role: 'assistant'; readonly content: string }
+
+/** OpenAI Chat Completions 的流式请求体; 只放通用字段 */
+type OpenAIChatRequest = {
+  model: string
+  messages: OpenAIChatMessage[]
+  stream: true
+  temperature?: number
+  top_p?: number
+  max_tokens?: number
+  stop?: string[]
+}
+
+/** 非 2xx 响应进入错误消息时最多保留的字符数 */
+const MAX_ERROR_TEXT_LENGTH = 512
+
+/** 错误文本中替换凭证, 避免端点回显的响应体把 Key 带进错误消息 */
+const redactApiKey = (text: string, apiKey: string): string =>
+  apiKey === '' ? text : text.split(apiKey).join('[redacted]')
+
+/** 去掉首尾空白并截断, 供错误消息携带有限长度的响应原文 */
+const truncateErrorText = (text: string): string => {
+  const trimmed = text.trim()
+  return trimmed.length <= MAX_ERROR_TEXT_LENGTH
+    ? trimmed
+    : `${trimmed.slice(0, MAX_ERROR_TEXT_LENGTH)}...`
+}
+
+/** 读取失败响应的可读摘要; 读取本身失败时退回状态文本 */
+const readErrorDetail = async (response: Response, apiKey: string): Promise<string> => {
+  let text = ''
+  try {
+    text = await response.text()
+  } catch {
+    text = ''
+  }
+  const fromBody = truncateErrorText(redactApiKey(text, apiKey))
+  if (fromBody !== '') {
+    return fromBody
+  }
+  const fromStatus = truncateErrorText(redactApiKey(response.statusText, apiKey))
+  return fromStatus === '' ? '(empty response body)' : fromStatus
+}
+
+/** 非 2xx 响应统一折成带状态码与截断原文的 ApiError, 原文里的 Key 先脱敏 */
+const readOpenAIResponseError = async (response: Response, apiKey: string): Promise<ApiError> => {
+  const detail = await readErrorDetail(response, apiKey)
+  const statusText = redactApiKey(response.statusText, apiKey)
+  const suffix = statusText === '' ? '' : ` ${statusText}`
+  return new ApiError(
+    'http',
+    `openai-chat: HTTP ${response.status}${suffix}: ${detail}`,
+    response.status
+  )
+}
+
+/**
+ * 发起 OpenAI 协议请求; 网络失败、非 2xx 与中止按既有 ApiError/AbortError 口径抛出。
+ * 中止时抛 signal.reason, 与 fetch 自身的中止行为一致。
+ */
+const fetchOpenAIChat = async (
+  endpoint: string,
+  init: RequestInit,
+  apiKey: string,
+  signal: AbortSignal
+): Promise<Response> => {
+  throwIfAborted(signal)
+  let response: Response
+  try {
+    response = await fetch(endpoint, init)
+  } catch (error) {
+    if (signal.aborted) {
+      throw error
+    }
+    throw new ApiError('network', error instanceof Error ? error.message : String(error))
+  }
+  throwIfAborted(signal)
+  if (!response.ok) {
+    const error = await readOpenAIResponseError(response, apiKey)
+    throwIfAborted(signal)
+    throw error
+  }
+  return response
+}
+
+/**
+ * 用户消息: 字符串原样保留; 内容块落成 OpenAI 多段文本 content。
+ * image/document 的 fileId 没有通用 Chat Completions 形态, 明确按 unsupported 拒绝, 不静默丢弃。
+ */
+const toOpenAIChatUserContent = (
+  content: string | readonly CoreSourceContentBlock[]
+): string | OpenAIChatTextPart[] => {
+  if (typeof content === 'string') {
+    return content
+  }
+  return content.map((block) => {
+    if (block.type === 'text') {
+      return { type: 'text' as const, text: block.text }
+    }
+    throw new CoreSourceError(
+      'unsupported',
+      `openai-chat text.generate does not support ${block.type} file blocks`
+    )
+  })
+}
+
+/**
+ * latest_reminder 落成独立 user 消息, 保持原位置与原内容, 不改写紧随其后的用户文本。
+ * assistant 的文本块直接拼接, 与 OpenAI 常见的字符串 content 形态兼容。
+ */
+const toOpenAIChatMessage = (message: CoreSourceMessage): OpenAIChatMessage => {
+  if (message.role === 'latest_reminder') {
+    return { role: 'user', content: message.content }
+  }
+  if (message.role === 'assistant') {
+    return { role: 'assistant', content: message.content.map((block) => block.text).join('') }
+  }
+  return { role: 'user', content: toOpenAIChatUserContent(message.content) }
+}
+
+/**
+ * 组装 OpenAI Chat Completions 的流式请求体。
+ * thinking/search/title 与安全审核、服务端工具都是 Anthropic/DeepSeek 专属能力, 这里不发送非法字段。
+ * 温度、核采样、输出上限与停止词只在载荷给出时出现。
+ */
+const assembleOpenAIChatRequest = (payload: CoreTextGeneratePayload): OpenAIChatRequest => {
+  const body: OpenAIChatRequest = {
+    model: payload.model,
+    messages: [
+      { role: 'system', content: payload.system },
+      ...payload.messages.map(toOpenAIChatMessage),
+    ],
+    stream: true,
+  }
+  if (payload.temperature !== undefined) {
+    body.temperature = payload.temperature
+  }
+  if (payload.topP !== undefined) {
+    body.top_p = payload.topP
+  }
+  if (payload.maxTokens !== undefined) {
+    body.max_tokens = payload.maxTokens
+  }
+  if (payload.stop !== undefined) {
+    body.stop = [...payload.stop]
+  }
+  return body
+}
+
+/** finish_reason 映射到与协议无关的停止原因; null 与未知取值保留 null */
+const toCoreStopReason = (reason: string): CoreSourceStopReason | null => {
+  switch (reason) {
+    case 'stop':
+      return 'end_turn'
+    case 'length':
+      return 'max_tokens'
+    case 'tool_calls':
+    case 'function_call':
+      return 'tool_use'
+    case 'content_filter':
+      return 'refusal'
+    default:
+      return null
+  }
+}
+
+/** 读取流内 error 对象的可读消息; 普通 chunk 返回 null */
+const readOpenAIStreamError = (payload: unknown): string | null => {
+  if (typeof payload !== 'object' || payload === null || !('error' in payload)) {
+    return null
+  }
+  const error = (payload as { error?: unknown }).error
+  if (error === null || error === undefined) {
+    return null
+  }
+  if (typeof error === 'string') {
+    return error
+  }
+  if (typeof error === 'object') {
+    const message = (error as { message?: unknown }).message
+    if (typeof message === 'string') {
+      return message
+    }
+  }
+  return 'stream reported an error'
+}
+
+/**
+ * 按 OpenAI Chat Completions 的 SSE 回流产出协议无关事件。
+ * data 多行由 SSE 解码器按换行拼接; event 字段与注释不参与协议分派。
+ * reasoning_content 优先, 缺失时兼容 reasoning; 两者都只在非空字符串时回流为 thinking。
+ */
+const generateOpenAIChatTextStream = async function* (
+  source: CoreSourceDescriptor,
+  body: OpenAIChatRequest,
+  apiKey: string,
+  signal: AbortSignal
+): AsyncGenerator<CoreSourceStreamEvent> {
+  const response = await fetchOpenAIChat(
+    sourceEndpoint(source, 'text.generate'),
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+      signal,
+    },
+    apiKey,
+    signal
+  )
+  const contentType = response.headers.get('Content-Type') ?? ''
+  if (!response.body || !contentType.includes('text/event-stream')) {
+    const detail = await readErrorDetail(response, apiKey)
+    throwIfAborted(signal)
+    throw new ApiError(
+      'protocol',
+      `openai-chat: expected text/event-stream (HTTP ${response.status}): ${detail}`,
+      response.status
+    )
+  }
+  let stopReason: CoreSourceStopReason | null = null
+  try {
+    for await (const event of readServerSentEvents(response.body, signal)) {
+      throwIfAborted(signal)
+      const data = event.data.trim()
+      if (data === '') {
+        continue
+      }
+      if (data === '[DONE]') {
+        yield { type: 'end', stopReason }
+        return
+      }
+      let payload: unknown
+      try {
+        payload = JSON.parse(data)
+      } catch {
+        throw new ApiError(
+          'protocol',
+          `openai-chat stream contained invalid JSON: ${truncateErrorText(redactApiKey(data, apiKey))}`
+        )
+      }
+      const streamError = readOpenAIStreamError(payload)
+      if (streamError !== null) {
+        throw new ApiError('stream', redactApiKey(streamError, apiKey))
+      }
+      if (typeof payload !== 'object' || payload === null) {
+        continue
+      }
+      const choices = (payload as { choices?: unknown }).choices
+      if (!Array.isArray(choices) || choices.length === 0) {
+        continue
+      }
+      const choice: unknown = choices[0]
+      if (typeof choice !== 'object' || choice === null) {
+        continue
+      }
+      const delta = (choice as { delta?: unknown }).delta
+      if (typeof delta === 'object' && delta !== null) {
+        const reasoningContent = (delta as { reasoning_content?: unknown }).reasoning_content
+        const reasoning =
+          typeof reasoningContent === 'string' && reasoningContent !== ''
+            ? reasoningContent
+            : (delta as { reasoning?: unknown }).reasoning
+        if (typeof reasoning === 'string' && reasoning !== '') {
+          yield { type: 'thinking', text: reasoning }
+        }
+        const content = (delta as { content?: unknown }).content
+        if (typeof content === 'string' && content !== '') {
+          yield { type: 'text', text: content }
+        }
+      }
+      const finishReason = (choice as { finish_reason?: unknown }).finish_reason
+      if (typeof finishReason === 'string') {
+        stopReason = toCoreStopReason(finishReason)
+      }
+    }
+  } catch (error) {
+    if (signal.aborted) {
+      throwIfAborted(signal)
+    }
+    if (error instanceof ApiError) {
+      throw error
+    }
+    throw new ApiError('network', error instanceof Error ? error.message : String(error))
+  }
+  throwIfAborted(signal)
+  yield { type: 'end', stopReason }
+}
+
+/** 读取 OpenAI 兼容端点的模型清单; 只回传 id, 非预期响应按协议错误拒绝 */
+const listOpenAIChatModels = async (
+  source: CoreSourceDescriptor,
+  apiKey: string,
+  signal: AbortSignal
+): Promise<CoreSourceModel[]> => {
+  const response = await fetchOpenAIChat(
+    sourceEndpoint(source, 'models.list'),
+    {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal,
+    },
+    apiKey,
+    signal
+  )
+  let body: unknown
+  try {
+    body = await response.json()
+  } catch {
+    throwIfAborted(signal)
+    throw new ApiError('protocol', 'openai-chat model list is not valid JSON', response.status)
+  }
+  throwIfAborted(signal)
+  const data =
+    typeof body === 'object' && body !== null ? (body as { data?: unknown }).data : undefined
+  if (!Array.isArray(data)) {
+    throw new ApiError('protocol', 'openai-chat model list has no data array', response.status)
+  }
+  const models: CoreSourceModel[] = []
+  for (const item of data) {
+    if (
+      typeof item === 'object' &&
+      item !== null &&
+      typeof (item as { id?: unknown }).id === 'string'
+    ) {
+      models.push({ id: (item as { id: string }).id })
+    }
+  }
+  return models
+}
+
 /**
  * 按供应端点描述执行一次能力调用。
  * 先校验描述是否声明了该能力: 没有声明的能力一律拒绝, 与"执行时才发现不支持"区分开。
@@ -275,10 +617,7 @@ export const executeSource = async (
 ): Promise<CoreSourceRunResult> => {
   const { source, capability, payload, secret } = request
   if (!source.capabilities.includes(capability)) {
-    throw new CoreSourceError(
-      'capability',
-      `source ${source.id} does not declare ${capability}`
-    )
+    throw new CoreSourceError('capability', `source ${source.id} does not declare ${capability}`)
   }
   // 执行期只用规范化后的基址: 调用方传入的字符串可能带空白或尾斜杠, 与注册表里的值不是同一个。
   // 放行策略取宿主当前的开关: 开关关闭时局域网 http 的老声明在执行期同样被拒绝。
@@ -290,10 +629,20 @@ export const executeSource = async (
   const signal = request.signal ?? new AbortController().signal
   if (capability === 'text.generate') {
     const apiKey = requireApiKey(secret)
+    if (target.format === 'openai-chat') {
+      const body = assembleOpenAIChatRequest(payload)
+      return {
+        kind: 'stream',
+        events: generateOpenAIChatTextStream(target, body, apiKey, signal),
+      }
+    }
     return { kind: 'stream', events: generateTextStream(target, payload, apiKey, signal) }
   }
   if (capability === 'models.list') {
     const apiKey = requireApiKey(secret)
+    if (target.format === 'openai-chat') {
+      return { kind: 'models', models: await listOpenAIChatModels(target, apiKey, signal) }
+    }
     return { kind: 'models', models: await listModels(target, apiKey, signal) }
   }
   // TODO reasoning.think、vision.image、document.read、audio.asr、audio.tts、tool.web-search
