@@ -48,7 +48,7 @@ core 不搬迁任何既有目录，而是在原位置把内核能力收敛成少
 | `chat:request` | 单点登记 | 每次请求一次的参数补丁，字段由引擎收敛 | 补丁只改请求参数，不读会话、不碰请求对象；收敛在引擎，core 只落字段 |
 | `chat:request-source` | 单一动作 | 登记一个「给切片、返回补丁」的回调 | 只给引擎使用，不进入插件上下文；它是 core 在发送前回调引擎的唯一入口 |
 | `provider:source` | 单点登记 | 一份供应端点描述，含协议格式、端点基址与能力清单 | 插件只交描述、不交执行代码；core 侧没有实现，登记与合并都在引擎的注册表里 |
-| `provider:run` | 单一动作 | 能力标识 + 载荷，返回回流事件或模型清单 | 插件只说明「做什么」；端点选择、凭证读取与描述组装都在引擎，执行落到 core 的 `source:run`，core 侧没有独立方法 |
+| `provider:run` | 单一动作 | 能力标识 + 载荷（+ 可选端点 id），返回回流事件或模型清单 | 插件只说明「做什么」与可选的本次端点 id；端点选择、凭证读取与描述组装都在引擎，执行落到 core 的 `source:run`，core 侧没有独立方法 |
 | `source:run` | 单一动作 | 供应端点描述 + 能力标识 + 载荷 + 凭证，返回回流 | 只给引擎使用；凭证与描述都由引擎在执行时给出，插件拿不到这两项；插件侧的入口是 `provider:run` |
 
 由此可以看出“业务域级能力”的实际含义：授权单位是域，数据形状由 core 定义，插件拿到的是裁剪后的视图而不是内核对象。它同时也是“原子积木”方向的起点——现有读能力偏粗，写能力偏细。
@@ -103,11 +103,11 @@ core 原本只按「插件能力」执行，识别的是数据形状（会话、
 
 ### 执行链路：从插件调用到回流
 
-插件侧只有一个入口 `context.provider.run(capability, payload)`，清单需要申请 `provider:run`；引擎侧把它拆成四段，每段的归属都是确定的：
+插件侧只有一个入口 `context.provider.run(capability, payload, options?)`，清单需要申请 `provider:run`；`options` 可带 `signal` 与 `sourceId`（本次执行的已注册端点 id，缺省取该能力的第一个端点）。引擎侧把它拆成四段，每段的归属都是确定的：
 
 | 段 | 归属 | 做的事 | 能给出的错误码 |
 |:---:|:---:|:---:|:---:|
-| 选端点 | 引擎（`sources.ts`） | 取该能力在注册表里的第一个端点；本版不做用户选择 | `capability-unavailable` |
+| 选端点 | 引擎（`sources.ts`） | 未给 `options.sourceId` 时取该能力在注册表里的第一个端点；给出时按 id 取已注册端点，只影响本次调用 | `capability-unavailable` |
 | 读凭证 | 引擎（`credentials.ts`） | 按「端点 id + 规范化后的基址」读取，读到 `stale` 直接拒绝 | `credential-missing`、`credential-stale` |
 | 执行 | core（`source:run`） | 校验描述是否声明该能力、规范化基址，再按 `format` 分派 Anthropic Messages 或 OpenAI Chat Completions 的请求组装与回流解析 | `capability-unavailable`、`endpoint-unreachable`、`protocol-error` |
 | 归类 | 引擎（`providerRun.ts`） | 把 core 与协议层的失败折成插件可判定的错误码，原文留在 `detail` | `credential-rejected`、`protocol-error` |
@@ -115,9 +115,9 @@ core 原本只按「插件能力」执行，识别的是数据形状（会话、
 四处取舍：
 
 - 选端点先于读凭证。端点选择只看注册表，与凭证是否已填无关；缺凭证时报 `credential-missing`，不换到下一个端点——静默换端点会让「请求打到了哪里」变成隐式状态。
-- 本版固定取第一个端点。注册表按声明顺序入表，同一序列下选中结果稳定；用户选择尚未落地，落地时只需替换「选中」这一步，插件侧的调用形态不变。
+- 缺省仍取第一个端点，调用方可显式选择。未给 `options.sourceId` 时注册表按声明顺序入表，同一序列下选中结果稳定；给出 `sourceId` 时只按 id 取已注册端点，不改变声明顺序与 `engine.sourceRegistry()` 视图。id 不在注册表里按 `capability-unavailable` 拒绝，错误对象的 `sourceId` 为 `null`；端点存在但未声明本次能力同样按 `capability-unavailable` 拒绝，`sourceId` 为该端点 id。两种失败都不读凭证、不执行、不回退。界面级默认选择尚未落地，届时只需决定缺省传哪个 `sourceId`。
 - 未接通的能力先拒后读。`text.generate` 与 `models.list` 之外的七项在选端点与读凭证之前就按 `capability-unimplemented` 拒绝，不触碰用户的 Key，也不发请求。
-- 选中的端点是全局的。执行只认注册表，不区分由哪个插件声明：任何拿到 `provider:run` 的插件都能在别的插件声明的端点上发起调用。本版接受这一点，因为端点选择尚未交给用户；一旦做选择，必须同时决定「可选集合按插件限定」还是「由用户明确指定这次用哪个端点」，否则归属问题会随端点数量增长而放大。
+- 选中的端点是全局的。缺省首端点与显式 `options.sourceId` 都只认注册表，不区分由哪个插件声明：任何拿到 `provider:run` 的插件都能在别的插件声明的端点上发起调用，用的是用户为那个端点填的 Key。显式选择把「这次用哪个端点」交给调用方，但没有收紧归属；「可选集合按插件限定」与用户级默认选择仍未落地，否则归属问题会随端点数量增长而放大。
 
 回流是惰性的：`text.generate` 的调用立刻返回一个事件流，鉴权与网络失败发生在第一次迭代，因此错误归类必须覆盖迭代期，而不只是包住调用本身；`models.list` 一次性返回，失败在调用时抛出。两者共用同一张错误码表：
 
@@ -126,7 +126,7 @@ core 原本只按「插件能力」执行，识别的是数据形状（会话、
 | `credential-missing` | 没有该「端点 id + 基址」的凭证记录，或凭证存储读不出来 | 凭证存储的读取结论，或 core 的凭证拒绝 |
 | `credential-stale` | 同一端点 id 存在别的基址的记录，端点换过主机 | 凭证存储的读取结论 |
 | `credential-rejected` | 端点以 401 或 403 拒绝凭证 | 协议层状态码 |
-| `capability-unavailable` | 没有端点提供该能力，或选中的端点未声明它 | 注册表，或 core 的能力判定 |
+| `capability-unavailable` | 没有端点提供该能力，选中的端点未声明它，或 `sourceId` 不在注册表里 | 注册表，或 core 的能力判定 |
 | `capability-unimplemented` | 端点声明了该能力，本版尚未接通 | 引擎的能力落地表，或 core 的 `unsupported` |
 | `endpoint-unreachable` | 请求没有拿到响应：网络层失败，或端点基址不可用 | 协议层的网络失败，或 core 的基址判定 |
 | `protocol-error` | 拿到响应但不符合协议：非 2xx、非流式响应、JSON 不合法、流提前结束 | 协议层的其余失败，以及无法归类的失败 |

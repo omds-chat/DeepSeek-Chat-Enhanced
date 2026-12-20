@@ -1793,6 +1793,7 @@ export { PluginProviderRunError, PROVIDER_RUN_ERROR_CODES } from './providerRun.
 export type {
   ProviderModelsResult,
   ProviderRunErrorCode,
+  ProviderRunOptions,
   ProviderRunPayload,
   ProviderRunResult,
   ProviderStreamResult,

@@ -34,7 +34,7 @@ export type ProviderRunErrorCode =
   | 'credential-stale'
   /** 端点拒绝了凭证: 401 或 403 */
   | 'credential-rejected'
-  /** 没有端点提供这项能力, 或选中的端点未声明这项能力 */
+  /** 没有端点提供这项能力, 选中的端点未声明这项能力, 或 sourceId 不在注册表里 */
   | 'capability-unavailable'
   /** 端点声明了这项能力, 本版尚未接通执行 */
   | 'capability-unimplemented'
@@ -83,6 +83,13 @@ export type ProviderStreamResult = {
   readonly events: AsyncIterable<CoreSourceStreamEvent>
 }
 
+/** 一次执行的选项: 取消信号与可选的执行端点选择 */
+export type ProviderRunOptions = {
+  readonly signal?: AbortSignal
+  /** 已注册端点的 id; 缺省时取该能力在注册表里的第一个端点 */
+  readonly sourceId?: string
+}
+
 /** 一次性结果; 只含模型 id */
 export type ProviderModelsResult = {
   readonly kind: 'models'
@@ -103,8 +110,11 @@ export type ProviderRunPayload =
  * selectedSource 只查注册表, 不读凭证; 凭证与执行分开注入, 使夹具能逐段替换。
  */
 export type ProviderRunDeps = {
-  /** 当前选中的端点; 没有端点提供该能力时返回 undefined */
-  selectedSource(capability: SourceCapabilityId): CoreSourceDescriptor | undefined
+  /**
+   * 按本次能力选出执行端点: 给出 sourceId 时按 id 取已注册端点, 是否声明能力留给执行层判定;
+   * 未给出时取该能力在注册表里的第一个端点; 找不到返回 undefined。
+   */
+  selectedSource(capability: SourceCapabilityId, sourceId?: string): CoreSourceDescriptor | undefined
   /** 读取「端点 id + 基址」对应的凭证; 由引擎的执行路径提供 */
   readCredential(sourceId: string, baseUrl: string): Promise<ReadCredentialResult>
   /** core 的执行入口, 通常包一层 source:run 票据 */
@@ -240,6 +250,7 @@ const classifyStream = async function* (
 
 /**
  * 按当前选中的端点执行一次能力调用。
+ * options.sourceId 给出时选该 id 的已注册端点; 未给出时取该能力在注册表里的第一个端点。
  * 顺序是先判能力再读凭证: 本版未接通的能力不该碰到用户的 Key。
  * 失败一律抛 PluginProviderRunError, 不返回空结果, 调用方据 code 区分原因。
  */
@@ -247,9 +258,9 @@ export const runProviderCapability = async (
   deps: ProviderRunDeps,
   capability: SourceCapabilityId,
   payload: ProviderRunPayload,
-  options: { signal?: AbortSignal } = {}
+  options: ProviderRunOptions = {}
 ): Promise<ProviderRunResult> => {
-  const { signal } = options
+  const { signal, sourceId } = options
   if (!isImplemented(capability)) {
     throw new PluginProviderRunError(
       'capability-unimplemented',
@@ -258,12 +269,14 @@ export const runProviderCapability = async (
       null
     )
   }
-  const source = deps.selectedSource(capability)
+  const source = deps.selectedSource(capability, sourceId)
   if (source === undefined) {
     throw new PluginProviderRunError(
       'capability-unavailable',
       capability,
-      'no registered endpoint provides ' + capability,
+      sourceId === undefined
+        ? 'no registered endpoint provides ' + capability
+        : 'no registered endpoint has id ' + sourceId,
       null
     )
   }

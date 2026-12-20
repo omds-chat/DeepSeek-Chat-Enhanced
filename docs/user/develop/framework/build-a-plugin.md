@@ -194,9 +194,9 @@ export const activate = async (context) => {
 
 ### 调用供应端点
 
-声明只是把端点交给宿主;要让宿主在自己的端点上执行一次调用,清单还要申请 `provider:run`,然后在激活后用 `context.provider.run(capability, payload)` 发起。两条能力分开的原因:声明是交描述,执行会花用户填的 Key 与端点额度,授权单位不该相同。
+声明只是把端点交给宿主;要让宿主在自己的端点上执行一次调用,清单还要申请 `provider:run`,然后在激活后用 `context.provider.run(capability, payload, options?)` 发起。两条能力分开的原因:声明是交描述,执行会花用户填的 Key 与端点额度,授权单位不该相同。
 
-端点的选择权在宿主,本版取注册表里该能力的第一个端点,插件不能指定端点,也不能读取凭证:引擎按选中的端点读出 Key,连同描述与载荷交给内核,插件只拿到回流事件或结果。
+端点的选择权在宿主:调用时可在 `options.sourceId` 指定一个已注册端点,未给时取注册表里该能力的第一个端点;插件不能自行改地址或读取凭证,引擎按选中的端点读出 Key,连同描述与载荷交给内核,插件只拿到回流事件或结果。指定的 id 不在注册表里、或该端点未声明本次能力时按 `capability-unavailable` 拒绝,不回退到其它端点。
 
 ```js
 export const manifest = {

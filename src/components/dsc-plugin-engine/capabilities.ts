@@ -322,7 +322,8 @@ export const createPluginContext = ({
 
   /**
    * 按端点执行的三个依赖。
-   * 端点选择只看注册表, 与凭证是否已填无关: 缺凭证时按 credential-missing 报错, 而不是悄悄换到下一个端点;
+   * 端点选择只看注册表(调用方给出 sourceId 时按 id 查, 否则取该能力的第一个端点), 与凭证是否已填无关:
+   * 缺凭证时按 credential-missing 报错, 而不是悄悄换到下一个端点;
    * 执行仍签 source:run 票据, 凭证由引擎在这一步读出, 插件侧拿不到。
    */
   const providerDeps: ProviderRunDeps = {
@@ -438,7 +439,10 @@ export const createPluginContext = ({
   const provider: ProviderCapability = {
     run: (capability, payload, options) =>
       invoke('provider:run', options, () =>
-        runProviderCapability(providerDeps, capability, payload, { signal: options?.signal })
+        runProviderCapability(providerDeps, capability, payload, {
+          signal: options?.signal,
+          sourceId: options?.sourceId,
+        })
       ),
     registerSource: (descriptor) => {
       ensureGranted('provider:source')

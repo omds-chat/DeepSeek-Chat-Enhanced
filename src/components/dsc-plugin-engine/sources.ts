@@ -209,12 +209,17 @@ export const sourcesForCapability = (capability: SourceCapabilityId): readonly s
 
 /**
  * 当前选中的供应端点。
- * 本版取「该能力在注册表里的第一个端点」, 先不做用户选择: 端点按声明顺序入表,
- * 因此同一声明序列下选中的端点稳定可复现。后续计划见引擎 README 的「按端点执行」一节。
+ * 给出 sourceId 时按 id 取已注册端点, 该端点是否声明本次能力由执行层判定;
+ * 未给出时取「该能力在注册表里的第一个端点」: 端点按声明顺序入表,
+ * 因此同一声明序列下选中的端点稳定可复现。两种方式都只看注册表, 不读凭证。
  */
 export const selectedSource = (
-  capability: SourceCapabilityId
+  capability: SourceCapabilityId,
+  sourceId?: string
 ): CoreSourceDescriptor | undefined => {
+  if (sourceId !== undefined) {
+    return findSource(sourceId)
+  }
   const [first] = sourcesForCapability(capability)
   return first === undefined ? undefined : findSource(first)
 }

@@ -12,7 +12,7 @@ import type {
   SettingsChangeHandler,
   SettingValue,
 } from './pluginSettings.js'
-import type { ProviderRunPayload, ProviderRunResult } from './providerRun.js'
+import type { ProviderRunOptions, ProviderRunPayload, ProviderRunResult } from './providerRun.js'
 import type {
   AssetBytesResult,
   AssetTextResult,
@@ -284,6 +284,8 @@ export type ProviderCapability = {
   registerSource(descriptor: CoreSourceDescriptor): void
   /**
    * 按当前选中的端点执行一次能力调用；只有清单申请了 provider:run 才可用。
+   * 缺省取该能力在注册表里的第一个端点；options.sourceId 给出时改选该 id 的已注册端点，
+   * 该端点不在注册表里或未声明本次能力时按 capability-unavailable 拒绝，不回退到其它端点。
    * 本版只接通 text.generate 与 models.list，其余能力抛 PluginProviderRunError，码为 capability-unimplemented。
    * 失败一律抛错，不返回空结果：credential-missing、credential-stale、credential-rejected、
    * capability-unavailable、capability-unimplemented、endpoint-unreachable、protocol-error。
@@ -291,7 +293,7 @@ export type ProviderCapability = {
   run(
     capability: SourceCapabilityId,
     payload: ProviderRunPayload,
-    options?: CallOptions
+    options?: ProviderRunOptions
   ): Promise<ProviderRunResult>
 }
 
