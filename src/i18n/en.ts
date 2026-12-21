@@ -460,6 +460,9 @@ export const en = {
   pluginInstalling: 'Installing',
   pluginOperationBusy: 'Working',
   pluginInstalled: 'Plugin {id} installed',
+  pluginAssetInstalled: 'Asset package {id} installed',
+  pluginAssetInstallFailed: 'Asset package {id} failed to install: {reason}',
+  pluginToggleApplied: 'Humanize rewrite is {state}',
   pluginInstallDone: 'Plugin installed',
   pluginInstallNotFound: 'This plugin cannot be found; check the link',
   pluginInstallRemovedNotice:

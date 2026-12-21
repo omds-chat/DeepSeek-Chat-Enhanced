@@ -64,6 +64,64 @@ test('同一键的中英文占位符名称集合一致', () => {
   assert.ok(withPlaceholders > 0)
 })
 
+test('资产包与改写开关通知键在中英文字典中齐全且占位符一致', () => {
+  const noticeCases: readonly [TranslationKey, readonly string[]][] = [
+    ['pluginAssetInstalled', ['id']],
+    ['pluginAssetInstallFailed', ['id', 'reason']],
+    ['pluginToggleApplied', ['state']],
+  ]
+  for (const locale of LOCALES) {
+    const dict = DICTIONARIES[locale]
+    for (const [key, placeholders] of noticeCases) {
+      assert.equal(isTranslationKey(key), true, `${locale}:${key}`)
+      assert.deepEqual(placeholderNames(dict[key]), placeholders, `${locale}:${key}`)
+    }
+  }
+  assert.equal(zh.pluginAssetInstalled, '资产包 {id} 安装完成')
+  assert.equal(zh.pluginAssetInstallFailed, '资产包 {id} 安装失败：{reason}')
+  assert.equal(zh.pluginToggleApplied, '人性化改写已{state}')
+  assert.equal(en.pluginAssetInstalled, 'Asset package {id} installed')
+  assert.equal(en.pluginAssetInstallFailed, 'Asset package {id} failed to install: {reason}')
+  assert.equal(en.pluginToggleApplied, 'Humanize rewrite is {state}')
+})
+
+test('资产包与改写开关通知键渲染本地化参数后不再残留占位符', () => {
+  const assetId = 'dsc-humanize-inner'
+  const cases: Record<
+    Locale,
+    ReadonlyArray<readonly [TranslationKey, TranslationParams, string]>
+  > = {
+    'zh-CN': [
+      ['pluginAssetInstalled', { id: assetId }, '资产包 dsc-humanize-inner 安装完成'],
+      [
+        'pluginAssetInstallFailed',
+        { id: assetId, reason: '签名校验失败' },
+        '资产包 dsc-humanize-inner 安装失败：签名校验失败',
+      ],
+      ['pluginToggleApplied', { state: '开启' }, '人性化改写已开启'],
+      ['pluginToggleApplied', { state: '关闭' }, '人性化改写已关闭'],
+    ],
+    'en-US': [
+      ['pluginAssetInstalled', { id: assetId }, 'Asset package dsc-humanize-inner installed'],
+      [
+        'pluginAssetInstallFailed',
+        { id: assetId, reason: 'signature check failed' },
+        'Asset package dsc-humanize-inner failed to install: signature check failed',
+      ],
+      ['pluginToggleApplied', { state: 'on' }, 'Humanize rewrite is on'],
+      ['pluginToggleApplied', { state: 'off' }, 'Humanize rewrite is off'],
+    ],
+  }
+  for (const locale of LOCALES) {
+    setLocale(locale)
+    for (const [key, params, text] of cases[locale]) {
+      const rendered = translate(key, params)
+      assert.equal(rendered, text, `${locale}:${key}`)
+      assert.ok(!/\{\w+\}/.test(rendered), `${locale}:${key}`)
+    }
+  }
+})
+
 test('isTranslationKey 对全部字典键返回 true', () => {
   for (const key of keysOf(zh)) {
     assert.equal(isTranslationKey(key), true, key)
