@@ -14,6 +14,7 @@ declare const styles: {
   readonly "mirror": string;
   readonly "textareaHidden": string;
   readonly "functionRow": string;
+  readonly "providerNotice": string;
   readonly "toggles": string;
   readonly "collapsedToggles": string;
   readonly "toggleLabel": string;

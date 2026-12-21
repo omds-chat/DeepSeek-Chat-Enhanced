@@ -376,6 +376,92 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
+
+/* 主聊天供应端点（实验）：说明、开关、端点选择、模型输入与状态提示 */
+.chatProvider {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 16px 0;
+  box-shadow: inset 0 0.5px 0 0 var(--dsw-alias-border-l2-darkmode-thin);
+}
+
+.chatProviderHead {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chatProviderSwitchRow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.chatProviderSwitchText {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.chatProviderSwitchRow .switch:disabled {
+  opacity: var(--ds-disabled-opacity);
+  cursor: not-allowed;
+}
+
+.chatProviderField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chatProviderFieldLabel {
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.chatProviderInput {
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  background: var(--dsw-specific-selector);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+
+  &::placeholder {
+    color: var(--dsw-alias-label-caption);
+  }
+}
+
+.chatProviderNote {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.chatProviderWarning {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.chatProviderFootnotes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .apiKey {
   display: flex;
   flex-direction: column;

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, test } from 'node:test'
 import { APP_NAME } from '../brand.js'
 import {
   DEFAULT_CHAT_PROVIDER,
+  isChatProviderRouteActive,
   normalizeChatProviderSettings,
   resolveChatProviderRoute,
   setChatProvider,
@@ -122,6 +123,15 @@ test('路由仅在实验开关开启、模式为 provider 且 sourceId 与非空
       model: 'gpt-x',
     }
   )
+})
+
+test('isChatProviderRouteActive 与 resolveChatProviderRoute 同口径：默认关闭、不完整或 legacy 均为 false', () => {
+  assert.equal(isChatProviderRouteActive(DEFAULT_CHAT_PROVIDER), false)
+  assert.equal(isChatProviderRouteActive(provider()), true)
+  assert.equal(isChatProviderRouteActive(provider({ experimental: false })), false)
+  assert.equal(isChatProviderRouteActive(provider({ mode: 'legacy' })), false)
+  assert.equal(isChatProviderRouteActive(provider({ sourceId: '  ' })), false)
+  assert.equal(isChatProviderRouteActive(provider({ model: '  ' })), false)
 })
 
 test('setChatProvider 持久化到 chat-provider 键并同步状态；关闭实验开关保留已选端点与模型', () => {

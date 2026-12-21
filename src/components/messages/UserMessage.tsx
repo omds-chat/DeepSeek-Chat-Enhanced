@@ -9,7 +9,9 @@ import { stopReadAloud } from '../../services/speech/readAloud.js'
 import type { UserMessage as UserMessageType } from '../../services/chat/types.js'
 import { Button } from '../base/Button.js'
 import { IconButton } from '../base/IconButton.js'
-import { ensureApiKey } from '../settings/settingsDialogState.js'
+import { showToast } from '../base/toastState.js'
+import { ensureChatCredentials } from '../settings/settingsDialogState.js'
+import { isChatProviderRouteActive, useSettings } from '../../services/settings.js'
 import {
   BranchSwitcher,
   type MessageVersions,
@@ -55,7 +57,18 @@ export const UserMessage = memo(function UserMessage({
   }, [editing, draft])
 
   const sendEdit = () => {
-    if (canSend && ensureApiKey() && editMessage(sessionId, message.id, draft.trim())) {
+    if (!canSend) {
+      return
+    }
+    // 供应端点模式不改写带附件的历史提问：重新发送会被端点拒绝，也不能退回 DeepSeek 上传
+    if (
+      message.files.length > 0 &&
+      isChatProviderRouteActive(useSettings.getState().chatProvider)
+    ) {
+      showToast({ key: 'replyProviderAttachmentUnsupported' })
+      return
+    }
+    if (ensureChatCredentials() && editMessage(sessionId, message.id, draft.trim())) {
       stopReadAloud()
       setEditing(false)
     }

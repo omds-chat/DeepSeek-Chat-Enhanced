@@ -7,7 +7,12 @@ import {
   IconStopFill16,
   IconThinkOutline14,
 } from '../base/icons.js'
-import { setSearch, setThinking, useSettings } from '../../services/settings.js'
+import {
+  isChatProviderRouteActive,
+  setSearch,
+  setThinking,
+  useSettings,
+} from '../../services/settings.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { sendMessage, stopReply, useChatStore } from '../../services/chat/store.js'
 import {
@@ -23,7 +28,7 @@ import {
 import { stopReadAloud } from '../../services/speech/readAloud.js'
 import { IconButton } from '../base/IconButton.js'
 import { Tooltip } from '../base/Tooltip.js'
-import { ensureApiKey } from '../settings/settingsDialogState.js'
+import { ensureApiKey, ensureChatCredentials } from '../settings/settingsDialogState.js'
 import { DragMask, useFileDrop } from './DragMask.js'
 import { showToast } from '../base/toastState.js'
 import { ACCEPT, useUploads } from '../../services/attachments.js'
@@ -54,6 +59,8 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
   const search = useSettings((state) => state.search)
+  const chatProvider = useSettings((state) => state.chatProvider)
+  const providerActive = isChatProviderRouteActive(chatProvider)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const togglesRef = useRef<HTMLDivElement>(null)
@@ -75,8 +82,23 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     return () => observer.disconnect()
   }, [t])
 
+  // 供应端点不支持智能搜索：遗留的搜索开关若还开着，进入该模式时关闭，避免发送被拒
+  useEffect(() => {
+    if (providerActive && useSettings.getState().search) {
+      setSearch(false)
+    }
+  }, [providerActive])
+
   const acceptFiles = (files: File[]) => {
-    if (files.length === 0 || useChatStore.getState().importingHistory || !ensureApiKey()) {
+    if (files.length === 0 || useChatStore.getState().importingHistory) {
+      return
+    }
+    // 供应端点模式不能先把附件传到 DeepSeek Files API：选择、粘贴、拖拽都在此拦截
+    if (isChatProviderRouteActive(useSettings.getState().chatProvider)) {
+      showToast({ key: 'replyProviderAttachmentUnsupported' })
+      return
+    }
+    if (!ensureApiKey()) {
       return
     }
     const error = addDraftFiles(sessionId, files, useSettings.getState().apiKey ?? '')
@@ -86,7 +108,14 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   }
   const retryFile = useCallback(
     (id: string) => {
-      if (!useChatStore.getState().importingHistory && ensureApiKey()) {
+      if (useChatStore.getState().importingHistory) {
+        return
+      }
+      if (isChatProviderRouteActive(useSettings.getState().chatProvider)) {
+        showToast({ key: 'replyProviderAttachmentUnsupported' })
+        return
+      }
+      if (ensureApiKey()) {
         retryDraftAttachment(sessionId, id, useSettings.getState().apiKey ?? '')
       }
     },
@@ -131,18 +160,33 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const recording = voice.status === 'recording'
 
   // 排队、上传中或上传失败的附件都留在输入框，全部上传成功后才能发送
-  const canSend = !importingHistory && !streaming && voice.status === 'idle' && draftReady
+  const canSend =
+    !importingHistory &&
+    !streaming &&
+    voice.status === 'idle' &&
+    draftReady &&
+    !(providerActive && attachments.length > 0)
 
   const send = () => {
-    if (
-      useChatStore.getState().importingHistory ||
-      voice.status !== 'idle' ||
-      !prepareDraftMessage(getDraft(sessionId), useUploads.getState().tasks)
-    ) {
+    if (useChatStore.getState().importingHistory || voice.status !== 'idle') {
+      return
+    }
+    const currentDraft = getDraft(sessionId)
+    if (isChatProviderRouteActive(useSettings.getState().chatProvider)) {
+      if (currentDraft.attachments.length > 0) {
+        showToast({ key: 'replyProviderAttachmentUnsupported' })
+        return
+      }
+      // 搜索开关不适用于供应端点：发送前确保遗留/导入的 true 不会触发拒绝
+      if (useSettings.getState().search) {
+        setSearch(false)
+      }
+    }
+    if (!prepareDraftMessage(currentDraft, useUploads.getState().tasks)) {
       return
     }
     // 文本与上传完成态由提交动作读取最新快照，不使用上一次渲染的草稿。
-    if (!ensureApiKey() || !sendMessage(sessionId)) {
+    if (!ensureChatCredentials() || !sendMessage(sessionId)) {
       return
     }
     stopReadAloud()
@@ -203,26 +247,36 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
         </div>
       </div>
       <div className={styles.functionRow}>
-        {/* 深度思考 / 智能搜索开关，tooltip 在按钮上方 */}
+        {/* 深度思考 / 智能搜索开关，tooltip 在按钮上方；供应端点模式下不可用并说明原因 */}
         <div ref={togglesRef} className={styles.toggles}>
-          <Tooltip content={t('deactivatedThinkTooltip')}>
+          <Tooltip
+            content={t(
+              providerActive ? 'providerThinkingInactiveTooltip' : 'deactivatedThinkTooltip'
+            )}
+          >
             <button
               type="button"
-              className={clsx(styles.toggle, thinking && styles.selected)}
-              aria-label={t('thinkingSwitch')}
-              aria-pressed={thinking}
+              className={clsx(styles.toggle, !providerActive && thinking && styles.selected)}
+              aria-label={t(providerActive ? 'providerThinkingInactiveTooltip' : 'thinkingSwitch')}
+              aria-pressed={!providerActive && thinking}
+              disabled={providerActive}
               onClick={() => setThinking(!thinking)}
             >
               <IconThinkOutline14 />
               <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
             </button>
           </Tooltip>
-          <Tooltip content={t('deactivatedSearchTooltip')}>
+          <Tooltip
+            content={t(
+              providerActive ? 'providerSearchInactiveTooltip' : 'deactivatedSearchTooltip'
+            )}
+          >
             <button
               type="button"
-              className={clsx(styles.toggle, search && styles.selected)}
-              aria-label={t('search')}
-              aria-pressed={search}
+              className={clsx(styles.toggle, !providerActive && search && styles.selected)}
+              aria-label={t(providerActive ? 'providerSearchInactiveTooltip' : 'search')}
+              aria-pressed={!providerActive && search}
+              disabled={providerActive}
               onClick={() => setSearch(!search)}
             >
               <IconGlobeLanguageOutline14 />
@@ -250,15 +304,24 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
             size="m"
             tone="primary"
             icon={<IconPaperclipOutline16 />}
-            tooltip={t('uploadFile')}
-            disabled={importingHistory}
-            onClick={() => ensureApiKey() && fileInputRef.current?.click()}
+            tooltip={t(providerActive ? 'providerAttachmentsUnsupported' : 'uploadFile')}
+            disabled={importingHistory || providerActive}
+            onClick={() => {
+              if (isChatProviderRouteActive(useSettings.getState().chatProvider)) {
+                showToast({ key: 'replyProviderAttachmentUnsupported' })
+                return
+              }
+              if (ensureApiKey()) {
+                fileInputRef.current?.click()
+              }
+            }}
           />
           <input
             ref={fileInputRef}
             type="file"
             multiple
             hidden
+            disabled={providerActive}
             accept={ACCEPT}
             onChange={(event) => {
               acceptFiles(Array.from(event.target.files ?? []))
@@ -290,6 +353,11 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           )}
         </div>
       </div>
+      {providerActive ? (
+        <div className={styles.providerNotice} role="note">
+          {t('chatProviderComposerNotice')}
+        </div>
+      ) : null}
       {dragging ? <DragMask /> : null}
     </div>
   )

@@ -10,6 +10,8 @@ import { usePluginView } from '../plugins/pluginViewState.js'
 import {
   closeSettings,
   ensureApiKey,
+  ensureChatCredentials,
+  hasChatCredentials,
   openSettings,
   selectSettingsSection,
   useSettingsDialog,
@@ -17,12 +19,19 @@ import {
 } from './settingsDialogState.js'
 
 const originalApiKey = useSettings.getState().apiKey
+const originalChatProvider = useSettings.getState().chatProvider
+const provider = {
+  mode: 'provider' as const,
+  experimental: true,
+  sourceId: 'gateway',
+  model: 'gpt-x',
+}
 
 const resetState = (): void => {
   useSettingsDialog.setState({ open: false, section: 'general' })
   usePluginView.setState({ activePanelId: null })
   useMobileSider.setState({ open: false })
-  useSettings.setState({ apiKey: originalApiKey })
+  useSettings.setState({ apiKey: originalApiKey, chatProvider: originalChatProvider })
 }
 
 beforeEach(resetState)
@@ -106,4 +115,41 @@ test('ensureApiKey 将空字符串 API Key 按 falsy 处理并打开弹窗', () 
   assert.equal(ensureApiKey(), false)
   assert.equal(useSettingsDialog.getState().open, true)
   assert.equal(useSettings.getState().apiKey, '')
+})
+
+test('ensureChatCredentials 在供应端点路由有效且无宿主 Key 时放行，不弹宿主 Key 框', () => {
+  useSettings.setState({ apiKey: null, chatProvider: provider })
+  useSettingsDialog.setState({ open: false, section: 'general' })
+  assert.equal(hasChatCredentials(), true)
+  assert.equal(ensureChatCredentials(), true)
+  assert.equal(useSettingsDialog.getState().open, false)
+})
+
+test('ensureChatCredentials 在宿主 Key 存在时放行且不改聊天路由', () => {
+  useSettings.setState({ apiKey: 'sk-existing', chatProvider: originalChatProvider })
+  assert.equal(ensureChatCredentials(), true)
+  assert.equal(useSettingsDialog.getState().open, false)
+})
+
+test('ensureChatCredentials 在实验关闭、legacy 或配置不完整时仍要求宿主 Key', () => {
+  const incomplete = [
+    { ...provider, experimental: false },
+    { ...provider, mode: 'legacy' as const },
+    { ...provider, sourceId: '   ' },
+    { ...provider, model: '   ' },
+  ]
+  for (const chatProvider of incomplete) {
+    useSettings.setState({ apiKey: null, chatProvider })
+    useSettingsDialog.setState({ open: false, section: 'general' })
+    assert.equal(hasChatCredentials(), false)
+    assert.equal(ensureChatCredentials(), false)
+    assert.equal(useSettingsDialog.getState().open, true)
+  }
+})
+
+test('ensureApiKey 仍只认宿主 DeepSeek Key，不被供应端点路由放行', () => {
+  useSettings.setState({ apiKey: null, chatProvider: provider })
+  useSettingsDialog.setState({ open: false, section: 'general' })
+  assert.equal(ensureApiKey(), false)
+  assert.equal(useSettingsDialog.getState().open, true)
 })

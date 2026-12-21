@@ -169,6 +169,10 @@ export const resolveChatProviderRoute = (
   return { sourceId, model }
 }
 
+/** 主聊天是否已显式改道到供应端点：实验开关开启、模式为 provider 且端点与模型有效。 */
+export const isChatProviderRouteActive = (settings: ChatProviderSettings): boolean =>
+  resolveChatProviderRoute(settings) !== null
+
 export const useSettings = create<Settings>(() => ({
   apiKey: read(KEYS.apiKey),
   locale: initialLocale(),

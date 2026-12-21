@@ -14,7 +14,7 @@ import { closeSearchPanel } from '../components/search/searchPanelState.js'
 import { SessionView } from '../components/session/SessionView.js'
 import { MobileHeader } from '../components/session/MobileHeader.js'
 import { Welcome } from '../components/session/Welcome.js'
-import { ensureApiKey } from '../components/settings/settingsDialogState.js'
+import { ensureChatCredentials } from '../components/settings/settingsDialogState.js'
 import { SettingsDialog } from '../components/settings/SettingsDialog.js'
 import { SettingsPage } from '../components/settings/SettingsPage.js'
 import { PluginPanel } from '../components/plugins/PluginPanel.js'
@@ -82,8 +82,8 @@ export const App = () => {
 
   useEffect(() => {
     void initChat()
-    // 首次打开先在设置里输入 API Key
-    ensureApiKey()
+    // 首次打开在设置里输入 API Key；已显式启用供应端点路由时不再要求宿主 Key
+    ensureChatCredentials()
   }, [])
 
   return (

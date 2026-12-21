@@ -31,6 +31,16 @@ declare const styles: {
   readonly "themeOption": string;
   readonly "themeOptionSelected": string;
   readonly "description": string;
+  readonly "chatProvider": string;
+  readonly "chatProviderHead": string;
+  readonly "chatProviderSwitchRow": string;
+  readonly "chatProviderSwitchText": string;
+  readonly "chatProviderField": string;
+  readonly "chatProviderFieldLabel": string;
+  readonly "chatProviderInput": string;
+  readonly "chatProviderNote": string;
+  readonly "chatProviderWarning": string;
+  readonly "chatProviderFootnotes": string;
   readonly "error": string;
   readonly "apiKey": string;
   readonly "apiKeySaved": string;

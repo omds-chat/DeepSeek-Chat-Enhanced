@@ -244,6 +244,14 @@
   padding: 12px;
 }
 
+/* 供应端点模式的能力范围说明：输入卡底部的一行小字，移动端也可读 */
+.providerNotice {
+  padding: 0 16px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 .toggles {
   display: flex;
   flex: 1;

@@ -78,7 +78,7 @@ export const en = {
   completionServerBusyToast: 'Server busy, please try again later.',
   replyRefused: "Sorry, that's beyond my current scope. Let's talk about something else.",
   replyProviderUnavailable:
-    'The selected provider endpoint is unavailable. Choose another endpoint in settings.',
+    'The selected provider endpoint is unavailable. Choose another endpoint in Settings → General → Main chat provider endpoint (experimental).',
   replyProviderCredentialMissing:
     'No API Key is configured for this provider endpoint. Add one in the plugin settings.',
   replyProviderCredentialStale:
@@ -101,6 +101,13 @@ export const en = {
   replyProviderSearchUnsupported:
     'The selected provider endpoint does not support smart search. Turn off smart search and try again, or switch back to built-in DeepSeek.',
   replyProviderRefused: 'The provider endpoint stopped this reply due to content filtering.',
+  chatProviderComposerNotice:
+    'Experimental provider endpoint: plain text only. Attachments, smart search, continue generation, and automatic titles are unavailable; the DeepThink switch has no effect.',
+  providerAttachmentsUnsupported: 'The experimental provider endpoint does not support attachments',
+  providerThinkingInactiveTooltip:
+    'The experimental provider endpoint does not send the DeepThink switch; the endpoint decides whether reasoning is returned, and any received thinking is still shown',
+  providerSearchInactiveTooltip:
+    'The experimental provider endpoint does not support smart search or web search',
   messageThinkDuration: 'Thought for {count} second',
   messageThinkDurationPlural: 'Thought for {count} seconds',
   messageThinkStopped: 'Stopped',
@@ -125,6 +132,30 @@ export const en = {
   settingsSourceLanHttp: 'Allow LAN http provider endpoints',
   settingsSourceLanHttpDescription:
     'Browsers may block mixed content: on an https page, requests to LAN http endpoints are blocked outright, so this only works for local development or http pages',
+  settingsChatProviderTitle: 'Main chat provider endpoint (experimental)',
+  settingsChatProviderDescription:
+    'The built-in DeepSeek direct connection stays the default. Main chat switches to a provider endpoint only after you turn on the experimental switch below, choose an active endpoint, and enter a model; turning the switch off restores the built-in path.',
+  settingsChatProviderExperimental: 'Enable experimental provider endpoint',
+  settingsChatProviderExperimentalHint:
+    'Experimental provider endpoints support plain text only: no attachments, smart search, continue generation, automatic titles, or token usage. Reasoning returned by the endpoint is still shown, but the DeepThink switch has no effect. Enabling the experimental switch turns off smart search.',
+  settingsChatProviderSource: 'Provider endpoint',
+  settingsChatProviderSourcePlaceholder: 'Select an active openai-chat endpoint',
+  settingsChatProviderSourceUnavailable:
+    'The selected provider endpoint {sourceId} is currently unavailable (it may have been disabled, uninstalled, or no longer supports plain text). Choose another endpoint; while the experiment is on, main chat does not silently fall back to built-in DeepSeek.',
+  settingsChatProviderModel: 'Model',
+  settingsChatProviderModelPlaceholder:
+    'Enter a model id supported by the endpoint, e.g. gpt-4o-mini',
+  settingsChatProviderLoading: 'Loading provider endpoints...',
+  settingsChatProviderNoCandidates:
+    'There is no active openai-chat endpoint declaring text.generate. Install and enable a plugin that provides one and finish configuring the endpoint in its plugin settings first.',
+  settingsChatProviderIncomplete:
+    'The experimental switch is on, but no available endpoint and model are selected yet; main chat still uses the built-in DeepSeek direct connection.',
+  settingsChatProviderActive:
+    'Experimental mode is on: main chat currently uses the selected provider endpoint instead of the built-in DeepSeek direct connection.',
+  settingsChatProviderCredentialsHint:
+    'Enter the endpoint API Key and Base URL in the corresponding plugin settings; nothing is read or shown here. This choice also does not affect calls made by the plugin itself.',
+  settingsChatProviderNoDeepSeekHint:
+    'This choice is independent of the plugin own preferred settings and never rewrites them. If the endpoint becomes unavailable, choose again here; other endpoints are not selected silently.',
   settingDialogAsideGeneralOptionLabel: 'General',
   settingDialogAsideDataOptionLabel: 'Data',
   avatarMenuSettingsDialogThemeItemLabel: 'Theme',

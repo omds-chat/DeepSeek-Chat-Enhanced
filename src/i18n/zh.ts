@@ -73,7 +73,8 @@ export const zh = {
   replyRateLimited: '请求过于频繁，请稍后再试',
   completionServerBusyToast: '服务器繁忙，请稍后再试',
   replyRefused: '你好，这个问题我暂时无法回答，让我们换个话题再聊聊吧。',
-  replyProviderUnavailable: '所选供应端点不可用，请在设置中重新选择',
+  replyProviderUnavailable:
+    '所选供应端点不可用，请在「设置 → 通用设置 → 主聊天供应端点（实验）」重新选择',
   replyProviderCredentialMissing: '该供应端点尚未配置 API Key，请在对应插件的设置中填写',
   replyProviderCredentialStale: '该供应端点的地址已变更，请在对应插件的设置中重新填写 API Key',
   replyProviderCredentialRejected: '该供应端点拒绝了此 API Key，请检查对应插件设置中的凭证',
@@ -88,6 +89,12 @@ export const zh = {
   replyProviderSearchUnsupported:
     '所选供应端点不支持智能搜索，请关闭智能搜索后重试，或切回内置 DeepSeek 直连',
   replyProviderRefused: '供应端点因内容策略结束了本次回复',
+  chatProviderComposerNotice:
+    '实验性供应端点：仅纯文本；附件、智能搜索、继续生成与自动标题不可用，深度思考开关不生效。',
+  providerAttachmentsUnsupported: '实验性供应端点不支持附件',
+  providerThinkingInactiveTooltip:
+    '实验性供应端点不发送深度思考开关，是否返回思考内容由端点决定；已到达的思考内容仍会显示',
+  providerSearchInactiveTooltip: '实验性供应端点不支持智能搜索，联网搜索能力也不可用',
   messageThinkDuration: '已思考（用时 {count} 秒）',
   messageThinkDurationPlural: '已思考（用时 {count} 秒）',
   messageThinkStopped: '已停止',
@@ -112,6 +119,29 @@ export const zh = {
   settingsSourceLanHttp: '允许局域网 http 供应端点',
   settingsSourceLanHttpDescription:
     '浏览器可能拦截混合内容：页面为 https 时，对局域网 http 的请求会被浏览器直接阻断，只能用于本地开发或 http 页面',
+  settingsChatProviderTitle: '主聊天供应端点（实验）',
+  settingsChatProviderDescription:
+    '默认保持内置 DeepSeek 直连不变。只有显式开启下方实验开关，并选择已生效端点、填写模型后，主聊天才会改道到该供应端点；关闭开关即恢复内置直连。',
+  settingsChatProviderExperimental: '启用实验性供应端点',
+  settingsChatProviderExperimentalHint:
+    '实验性供应端点仅支持纯文本：无附件、无智能搜索、无继续生成、无自动标题、无 token 用量；端点返回的思考内容仍可显示，但深度思考开关不生效。开启实验开关时会关闭智能搜索开关。',
+  settingsChatProviderSource: '供应端点',
+  settingsChatProviderSourcePlaceholder: '请选择已生效的 openai-chat 端点',
+  settingsChatProviderSourceUnavailable:
+    '已选供应端点 {sourceId} 当前不可用（可能已停用、卸载或不再支持纯文本）。请重新选择；实验开启时主聊天不会自动回退到内置 DeepSeek。',
+  settingsChatProviderModel: '模型',
+  settingsChatProviderModelPlaceholder: '输入端点支持的模型 id，例如 gpt-4o-mini',
+  settingsChatProviderLoading: '正在读取供应端点…',
+  settingsChatProviderNoCandidates:
+    '当前没有声明了 text.generate 的 openai-chat 生效端点。请先安装并启用对应插件，并在插件设置中完成端点配置。',
+  settingsChatProviderIncomplete:
+    '实验开关已开启，但尚未选择可用端点或填写模型；此时主聊天仍走内置 DeepSeek 直连。',
+  settingsChatProviderActive:
+    '实验模式已开启：当前主聊天使用所选供应端点，而非内置 DeepSeek 直连。',
+  settingsChatProviderCredentialsHint:
+    '端点的 API Key 与 Base URL 请在对应插件的设置中填写；此处不读取、不展示任何密钥。该选择也不影响插件自身的调用。',
+  settingsChatProviderNoDeepSeekHint:
+    '此选择独立于插件自带的首选设置，不会自动改写它；端点不可用时要回到这里重新选择，不会静默换到其他端点。',
   settingDialogAsideGeneralOptionLabel: '通用设置',
   settingDialogAsideDataOptionLabel: '数据管理',
   avatarMenuSettingsDialogThemeItemLabel: '主题',

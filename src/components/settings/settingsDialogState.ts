@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { useSettings } from '../../services/settings.js'
+import { isChatProviderRouteActive, useSettings } from '../../services/settings.js'
 import { selectPanel } from '../plugins/pluginViewState.js'
 import { closeMobileSider } from '../sider/mobileSiderState.js'
 
@@ -37,6 +37,24 @@ export const closeSettings = () => useSettingsDialog.setState({ open: false })
 /** 没有 API Key 时弹出首启填写框，并返回是否已有 Key；已有 Key 时不弹出 */
 export const ensureApiKey = () => {
   if (useSettings.getState().apiKey) {
+    return true
+  }
+  useSettingsDialog.setState({ open: true })
+  return false
+}
+
+/** 聊天是否已有可用凭据：宿主 DeepSeek Key，或已显式启用完整配置的供应端点路由。 */
+export const hasChatCredentials = () => {
+  const { apiKey, chatProvider } = useSettings.getState()
+  return Boolean(apiKey) || isChatProviderRouteActive(chatProvider)
+}
+
+/**
+ * 发送 / 编辑提问前的门控：有宿主 Key 或已启用供应端点路由时放行，
+ * 否则弹出宿主 DeepSeek API Key 填写框。只服务聊天入口，附件与语音仍由 ensureApiKey 把关。
+ */
+export const ensureChatCredentials = () => {
+  if (hasChatCredentials()) {
     return true
   }
   useSettingsDialog.setState({ open: true })
