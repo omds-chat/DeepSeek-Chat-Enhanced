@@ -48,7 +48,7 @@ export type PluginOrigin = {
   sourceTrust?: SourceTrustState
   /** 信任清单给出的失败原因；revoked 表示证书已被吊销 */
   trustFailure?: SourceTrustFailure
-  /** 旧版本安装的记录没有校验字段；只在恢复时按存储记录判定,不落盘 */
+  /** 旧版本安装的在线目录记录没有校验字段；只在恢复时按存储记录判定,outer 与 local 不置该标记,不落盘 */
   verificationMissing?: boolean
   /** plugin.js.sig 的 base64，启动校验时用于 CMS 验签 */
   sig?: string

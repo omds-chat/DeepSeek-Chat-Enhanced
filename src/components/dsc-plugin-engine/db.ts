@@ -202,12 +202,14 @@ const readStoredRecord = (value: unknown): StoredPluginRecord | null => {
 }
 
 /**
- * 是否为升级前的旧记录：在线安装记录里没有一项校验字段。
- * 旧版本安装时不写目录清单与信任清单的落盘字段，拿不到证书与签名材料，
+ * 是否为旧版本安装的在线目录记录：目录来源(inner、awesome)没有任何一项校验字段。
+ * 旧版本经目录安装时不写目录清单与信任清单的落盘字段，拿不到证书与签名材料，
  * 界面据此提示重新安装，重新安装后这些字段才会齐备。
+ * outer 由地址直接安装，本来就没有目录校验字段；local 由用户上传，没有来源判定。
+ * 两者都不按校验字段缺失判为旧版，避免给当前版本的新记录补上误导提示。
  */
 export const isLegacyInstallRecord = (entry: StoredPluginRecord): boolean =>
-  entry.source_type !== 'local' &&
+  (entry.source_type === 'inner' || entry.source_type === 'awesome') &&
   entry.catalog_verified === undefined &&
   entry.meta_verified === undefined &&
   entry.manifest_revisions === undefined &&

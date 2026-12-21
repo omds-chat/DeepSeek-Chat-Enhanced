@@ -497,7 +497,7 @@ export type PluginStateView = {
   sourceTrust?: SourceTrustState
   /** 信任清单给出的失败原因；缺失时界面按通用文案显示 */
   sourceTrustFailure?: SourceTrustFailure
-  /** 安装记录没有任何一项校验字段,即旧版本安装；界面据此提示重新安装 */
+  /** 旧版本的在线目录安装记录没有任何一项校验字段；界面据此提示重新安装,outer 与 local 不置该标记 */
   verificationMissing?: boolean
   /** 宿主能力标记；清单声明为宿主能力时透出，插件列表据此跳过该条目 */
   hostCapability?: boolean
