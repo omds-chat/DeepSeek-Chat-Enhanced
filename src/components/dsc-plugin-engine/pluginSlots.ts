@@ -6,6 +6,7 @@ import {
   type SettingValue,
 } from './pluginSettings.js'
 import { isTranslationKey } from '../../i18n/index.js'
+import type { SlotDocumentHandler } from './pluginDocuments.js'
 
 /**
  * 插件 UI 槽位(ui:slot)的引擎侧实现。
@@ -94,8 +95,8 @@ export type NoticeLevel = 'info' | 'warning' | 'error'
 
 const NOTICE_LEVELS: readonly NoticeLevel[] = ['info', 'warning', 'error']
 
-/** 页面区块的四种类型; 控件形态由宿主按类型渲染, 插件不交控件 */
-export type PageBlockType = 'list' | 'form' | 'text' | 'actions'
+/** 页面区块的五种类型; 控件形态由宿主按类型渲染, 插件不交控件 */
+export type PageBlockType = 'list' | 'form' | 'text' | 'actions' | 'document'
 
 /** 动作按钮描述; actions 区块与 list 区块的逐条动作共用这一形态 */
 export type PageActionDescriptor = {
@@ -145,7 +146,23 @@ export type PageActionsBlock = {
   readonly items: readonly PageActionDescriptor[]
 }
 
-export type PageBlock = PageListBlock | PageFormBlock | PageTextBlock | PageActionsBlock
+/**
+ * document 区块; 页面描述里只放轻量入口, schema、值与修订号走独立的异步文档通道。
+ * labelKey 只能命中宿主字典, label 是插件直给纯文本; 都不给时宿主用通用标题。
+ */
+export type PageDocumentBlock = {
+  readonly id: string
+  readonly type: 'document'
+  readonly labelKey?: string
+  readonly label?: string
+}
+
+export type PageBlock =
+  | PageListBlock
+  | PageFormBlock
+  | PageTextBlock
+  | PageActionsBlock
+  | PageDocumentBlock
 
 /** registerSlot 返回的句柄; 释放函数撤销该登记 */
 export type SlotHandle = {
@@ -254,6 +271,7 @@ type BlockProblem =
   | 'invalid-text'
   | 'invalid-form-fields'
   | 'duplicate-field-key'
+  | 'invalid-document'
 
 /** 页面描述被拒绝的原因; ui:slot-data 的回流模型按同一口径校验 */
 export type PageDescriptorProblem =
@@ -430,7 +448,13 @@ const checkPageBlocks = (
     }
     seen.add(blockId)
     const type = rawBlock.type
-    if (type !== 'list' && type !== 'form' && type !== 'text' && type !== 'actions') {
+    if (
+      type !== 'list' &&
+      type !== 'form' &&
+      type !== 'text' &&
+      type !== 'actions' &&
+      type !== 'document'
+    ) {
       return { ok: false, problem: 'unknown-block-type' }
     }
     if (type === 'text') {
@@ -442,6 +466,23 @@ const checkPageBlocks = (
         return { ok: false, problem: 'invalid-text' }
       }
       blocks.push({ id: blockId, type, text })
+      continue
+    }
+    if (type === 'document') {
+      // 文档块的 schema、值与修订号不走页面描述, 这里只接受可选标题并保持 8 KB 上限
+      if (
+        (rawBlock.labelKey !== undefined || rawBlock.label !== undefined) &&
+        !checkLabel(rawBlock, hasTranslationKey, 'label')
+      ) {
+        return { ok: false, problem: 'invalid-document' }
+      }
+      blocks.push(
+        typeof rawBlock.labelKey === 'string'
+          ? { id: blockId, type, labelKey: rawBlock.labelKey }
+          : typeof rawBlock.label === 'string'
+            ? { id: blockId, type, label: rawBlock.label.trim() }
+            : { id: blockId, type }
+      )
       continue
     }
     if (type === 'form') {
@@ -592,7 +633,7 @@ export const checkSlotDescriptor = (
   const withOrder = order === undefined ? {} : { order }
 
   // 页面型槽位: 标题、图标键与区块。会话右栏的段落与标签页共用这一份形态,
-  // 校验口径因此完全一致: 标题二选一、id 形态、order、四种区块、64 区块与 8 KB 上限
+  // 校验口径因此完全一致: 标题二选一、id 形态、order、五种区块、64 区块与 8 KB 上限
   if (isPageSlot(slot)) {
     if (!checkLabel(descriptor, hasTranslationKey, 'title')) {
       return { ok: false, problem: 'invalid-label' }
@@ -803,6 +844,7 @@ export const forgetSlots = (pluginId: string): void => {
   }
   slotActionHandlers.delete(pluginId)
   slotDataHandlers.delete(pluginId)
+  slotDocumentHandlers.delete(pluginId)
   if (changed) {
     announceSlotChange()
   }
@@ -905,6 +947,7 @@ export type SlotDataHandler = (slot: SlotName, id: string) => SlotDescriptor | n
 /** 动作与数据挂载点各留一个处理器; 同插件再次登记时替换前一份 */
 const slotActionHandlers = new Map<string, SlotActionHandler>()
 const slotDataHandlers = new Map<string, SlotDataHandler>()
+const slotDocumentHandlers = new Map<string, SlotDocumentHandler>()
 
 export const declareSlotActionHandler = (pluginId: string, handler: SlotActionHandler): void => {
   slotActionHandlers.set(pluginId, handler)
@@ -920,6 +963,43 @@ export const declareSlotDataHandler = (pluginId: string, handler: SlotDataHandle
 
 export const forgetSlotDataHandler = (pluginId: string): void => {
   slotDataHandlers.delete(pluginId)
+}
+
+/** 登记异步文档通道回调; 同插件再次登记时替换前一份, 停用随 disposer 清理 */
+export const declareSlotDocumentHandler = (
+  pluginId: string,
+  handler: SlotDocumentHandler
+): void => {
+  slotDocumentHandlers.set(pluginId, handler)
+}
+
+/** 撤销一个插件的异步文档通道回调 */
+export const forgetSlotDocumentHandler = (pluginId: string): void => {
+  slotDocumentHandlers.delete(pluginId)
+}
+
+/** 读当前文档通道回调; 未登记时为 undefined */
+export const slotDocumentHandler = (pluginId: string): SlotDocumentHandler | undefined =>
+  slotDocumentHandlers.get(pluginId)
+
+/**
+ * 查一个已登记页面的 document 区块。
+ * 文档通道只对登记存在且确有该文档块的页面开放; 未登记、已停用或区块不存在都返回 null。
+ */
+export const registeredDocumentBlock = (
+  pluginId: string,
+  slot: SlotName,
+  pageId: string,
+  documentId: string
+): PageDocumentBlock | null => {
+  const descriptor = declared.get(slot)?.get(pageId)?.get(pluginId)?.descriptor
+  if (!descriptor || !isPageDescriptor(descriptor)) {
+    return null
+  }
+  const block = descriptor.blocks.find(
+    (item) => item.type === 'document' && item.id === documentId
+  )
+  return block && block.type === 'document' ? block : null
 }
 
 /** 读槽位页面模型的结论; no-slot 表示页面不存在(未登记或插件已停用) */

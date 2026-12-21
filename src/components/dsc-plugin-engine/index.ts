@@ -75,6 +75,22 @@ import {
   type SlotModelResult,
   type SlotName,
 } from './pluginSlots.js'
+import {
+  exportSlotDocument,
+  importSlotDocument,
+  loadSlotDocument,
+  saveSlotDocument,
+} from './slotDocumentChannel.js'
+import type {
+  SlotDocumentExportInput,
+  SlotDocumentExportOutcome,
+  SlotDocumentImportInput,
+  SlotDocumentImportOutcome,
+  SlotDocumentLoadOutcome,
+  SlotDocumentRef,
+  SlotDocumentSaveInput,
+  SlotDocumentSaveOutcome,
+} from './pluginDocuments.js'
 import * as store from './registry.js'
 import {
   runHostProviderText,
@@ -286,6 +302,23 @@ export type PluginEngine = {
   readSlot(pluginId: string, slot: SlotName, id: string): SlotModelResult
   /** 分发一次槽位动作；refresh 为 true 时宿主随后调 readSlot 重新索取模型 */
   dispatchSlotAction(pluginId: string, payload: SlotActionPayload): SlotActionResult
+  /**
+   * 读一个已登记页面的 document 区块: 经 context.ui.onSlotDocument 的 load 回调异步取回
+   * schema、值与修订号。未登记、未授权或回调异常时返回带 code 的失败结果, 不抛错。
+   */
+  loadSlotDocument(pluginId: string, ref: SlotDocumentRef): Promise<SlotDocumentLoadOutcome>
+  /** 提交文档草稿与基线修订号; 同一文档同时只允许一次保存, 失败结果可带字段路径 */
+  saveSlotDocument(pluginId: string, request: SlotDocumentSaveInput): Promise<SlotDocumentSaveOutcome>
+  /** 把用户选择的文本交给插件解析成候选文档值; 不经过保存, 由界面放进草稿 */
+  importSlotDocument(
+    pluginId: string,
+    request: SlotDocumentImportInput
+  ): Promise<SlotDocumentImportOutcome>
+  /** 由插件生成完整文件名、MIME 与文本的导出; 宿主只校验并交给界面安全下载 */
+  exportSlotDocument(
+    pluginId: string,
+    request: SlotDocumentExportInput
+  ): Promise<SlotDocumentExportOutcome>
   /** 撤销单个插件的全部槽位登记；卸载清理在引擎的 disposer 之外兜底一次 */
   unregisterSlotPlugin(pluginId: string): void
 }
@@ -1664,6 +1697,12 @@ export const installPluginEngine = (): PluginEngine => {
     resolveProvidersReady = resolve
   })
 
+  /** 宿主发起的文档回调把失败写进对应插件的插件日志; 插件未安装时为 undefined */
+  const documentLogFor = (pluginId: string): ((message: string) => void) | undefined => {
+    const record = store.get(pluginId)
+    return record ? (message: string) => store.pushLog(record, message) : undefined
+  }
+
   engine = {
     version: CORE_VERSION,
     install,
@@ -1697,6 +1736,14 @@ export const installPluginEngine = (): PluginEngine => {
       const log = record ? (message: string) => store.pushLog(record, message) : undefined
       return dispatchSlotAction(pluginId, payload, log)
     },
+    loadSlotDocument: (pluginId, ref) =>
+      loadSlotDocument(pluginId, ref, documentLogFor(pluginId)),
+    saveSlotDocument: (pluginId, request) =>
+      saveSlotDocument(pluginId, request, documentLogFor(pluginId)),
+    importSlotDocument: (pluginId, request) =>
+      importSlotDocument(pluginId, request, documentLogFor(pluginId)),
+    exportSlotDocument: (pluginId, request) =>
+      exportSlotDocument(pluginId, request, documentLogFor(pluginId)),
     unregisterSlotPlugin: forgetSlots,
   }
 
@@ -1835,6 +1882,7 @@ export type {
   PageListBlock,
   PageTextBlock,
   PageActionsBlock,
+  PageDocumentBlock,
   SlotActionHandler,
   SlotActionPayload,
   SlotActionResponse,
@@ -1848,6 +1896,68 @@ export type {
   SlotModelResult,
   SlotName,
 } from './pluginSlots.js'
+/**
+ * 通用声明式文档编辑: 受限 schema、纯 JSON 值校验与错误路径;
+ * document 区块只用这里导出的校验, 异步通道在 slotDocumentChannel.ts。
+ */
+export {
+  DOCUMENT_KEY_PATTERN,
+  MAX_DOCUMENT_ARRAY_ITEMS,
+  MAX_DOCUMENT_DESCRIPTION_LENGTH,
+  MAX_DOCUMENT_EXPORT_TEXT_BYTES,
+  MAX_DOCUMENT_FILE_NAME_LENGTH,
+  MAX_DOCUMENT_IMPORT_TEXT_BYTES,
+  MAX_DOCUMENT_LABEL_LENGTH,
+  MAX_DOCUMENT_MESSAGE_LENGTH,
+  MAX_DOCUMENT_OPTIONS,
+  MAX_DOCUMENT_REVISION_LENGTH,
+  MAX_DOCUMENT_SCHEMA_BYTES,
+  MAX_DOCUMENT_SCHEMA_DEPTH,
+  MAX_DOCUMENT_SCHEMA_FIELDS,
+  MAX_DOCUMENT_STRING_LENGTH,
+  MAX_DOCUMENT_VALUE_BYTES,
+  checkDocumentSchema,
+  checkDocumentValue,
+  documentPathKey,
+  documentValueBytes,
+  formatDocumentPath,
+  isJsonDocumentValue,
+  isSafeDocumentMime,
+  isValidDocumentRevision,
+  validateDocumentValue,
+} from './pluginDocuments.js'
+export type {
+  DocumentFieldSchema,
+  DocumentIssue,
+  DocumentIssueCode,
+  DocumentObject,
+  DocumentObjectSchema,
+  DocumentOption,
+  DocumentPath,
+  DocumentPathError,
+  DocumentPathSegment,
+  DocumentSchemaNode,
+  DocumentSchemaProblem,
+  DocumentValue,
+  DocumentValueCheck,
+  SlotDocumentExportInput,
+  SlotDocumentExportOutcome,
+  SlotDocumentFailure,
+  SlotDocumentFailureCode,
+  SlotDocumentHandler,
+  SlotDocumentImportInput,
+  SlotDocumentImportOutcome,
+  SlotDocumentLoadOutcome,
+  SlotDocumentProviderExportResult,
+  SlotDocumentProviderFailure,
+  SlotDocumentProviderImportResult,
+  SlotDocumentProviderLoadResult,
+  SlotDocumentProviderSaveResult,
+  SlotDocumentRef,
+  SlotDocumentSaveInput,
+  SlotDocumentSaveOutcome,
+} from './pluginDocuments.js'
+export { SLOT_DOCUMENT_TIMEOUT_MS } from './slotDocumentChannel.js'
 /** 按端点执行：错误码、错误类型与结果形态；宿主侧错误保留上游 HTTP 状态码 */
 export {
   HOST_PROVIDER_ERROR_CODES,

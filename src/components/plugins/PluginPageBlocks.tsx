@@ -15,6 +15,7 @@ import { SettingsFormModel, settingsFieldRows, type SettingsFormSnapshot } from 
 import type { SlotPageRef } from './pluginViewState.js'
 import { actionText, badgeText, titledText, type Translate } from './pluginPageText.js'
 import { useSlotPanels } from './useSlotPanels.js'
+import { SlotDocumentEditor } from './SlotDocumentEditor.js'
 import detailStyles from './settings/PluginSettings.module.css'
 import styles from './PluginPageView.module.css'
 
@@ -175,11 +176,13 @@ export const useSlotPageModel = (page: SlotPageRef): SlotPageModel => {
 
 /** 四个区块的渲染; 不套外壳, 调用方决定放在主区还是设置对话框里 */
 export const PluginPageBlocks = ({
+  page,
   model,
   snapshot,
   formModel,
   runAction,
 }: {
+  page: SlotPageRef
   model: PageDescriptor
   snapshot: SettingsFormSnapshot | null
   formModel: SettingsFormModel | null
@@ -251,6 +254,10 @@ export const PluginPageBlocks = ({
             </div>
           )
         }
+        if (block.type === 'document') {
+          // 文档区块自己走异步通道与草稿模型; 页面模型只负责给出轻量入口
+          return <SlotDocumentEditor key={block.id} page={page} block={block} />
+        }
         return (
           <div key={block.id} className={styles.actionsRow}>
             {block.items.map((action) => (
@@ -272,12 +279,14 @@ export const PluginPageBlocks = ({
 
 /** 页面主体: 标题、插件名与区块; 主区整页用它, 设置对话框里的插件页也用同一份 */
 export const PluginPageBody = ({
+  page,
   model,
   pluginName,
   snapshot,
   formModel,
   runAction,
 }: {
+  page: SlotPageRef
   model: PageDescriptor
   pluginName: string
   snapshot: SettingsFormSnapshot | null
@@ -291,6 +300,7 @@ export const PluginPageBody = ({
       <div className={detailStyles.subtitle}>{pluginName}</div>
       <div className={detailStyles.scroll}>
         <PluginPageBlocks
+          page={page}
           model={model}
           snapshot={snapshot}
           formModel={formModel}

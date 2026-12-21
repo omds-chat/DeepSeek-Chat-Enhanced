@@ -42,10 +42,9 @@ const SlotPanelContent = ({
   withTitle: boolean
 }) => {
   const t = useTranslate()
+  const pageRef = { slot: item.slot, pluginId: item.pluginId, id: item.id }
   const { state, model, snapshot, formModel, runAction } = useSlotPageModel({
-    slot: item.slot,
-    pluginId: item.pluginId,
-    id: item.id,
+    ...pageRef,
   })
   if (state.kind === 'loading') {
     return <div className={styles.note}>{t('pluginPagesLoading')}</div>
@@ -59,6 +58,7 @@ const SlotPanelContent = ({
         <h2 className={styles.sectionTitle}>{titledText(model, item.title, t)}</h2>
       ) : null}
       <PluginPageBlocks
+        page={pageRef}
         model={model}
         snapshot={snapshot}
         formModel={formModel}

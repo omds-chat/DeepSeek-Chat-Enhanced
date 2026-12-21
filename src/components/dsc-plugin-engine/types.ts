@@ -24,6 +24,7 @@ import type {
   SourceCapabilityId,
 } from '../dsc-core/index.js'
 import type { PluginAsset } from './assetDownload.js'
+import type { SlotDocumentHandler } from './pluginDocuments.js'
 
 /** 资产读取结果的两种形态；类型定义在 core，引擎原样转交给插件 */
 export type { AssetBytesResult, AssetTextResult } from '../dsc-core/index.js'
@@ -44,6 +45,7 @@ export const MAX_PLUGIN_CODE_MB = MAX_PLUGIN_CODE_BYTES / (1024 * 1024)
  * session:changed 是核心事件，chat:before-request 不是事件，它在每次发请求前同步调用一次。
  * ui:slot-action 与 ui:slot-data 服务插件 UI 槽位：前者在用户点击槽位页面动作按钮时回调，
  * 后者在宿主进入页面或收到刷新指示时索取页面模型，两者都是同步调用。
+ * document 区块的 schema、值与 revision 走 context.ui.onSlotDocument 的独立异步通道。
  */
 export type MountPoint =
   | 'session:changed'
@@ -167,7 +169,8 @@ export type EventsCapability = {
  * 提示与 UI 槽位能力。
  * notify 复用宿主文案键提示用户；registerSlot 登记一份声明式槽位描述，宿主据此渲染；
  * onSlotAction 与 onSlotData 分别登记槽位动作回调与槽位数据索取处理器，
- * 都要求清单声明对应槽位，登记返回释放函数，停用随引擎清理。
+ * onSlotDocument 登记页面 document 区块的异步文档通道(load/save/importText/exportDocument)，
+ * 三者都要求清单声明对应槽位，登记返回释放函数，停用随引擎清理。
  */
 export type UiCapability = {
   notify(key: TranslationKey, params?: TranslationParams): void
@@ -182,6 +185,12 @@ export type UiCapability = {
   onSlotAction(slot: SlotName, handler: SlotActionHandler): () => void
   /** 登记槽位数据处理器；宿主进入页面或动作返回刷新指示时同步索取当前模型 */
   onSlotData(slot: SlotName, handler: SlotDataHandler): () => void
+  /**
+   * 登记异步文档通道回调；只对已登记页面里的 document 区块生效。
+   * 与 onSlotAction/onSlotData 同法：需要 ui:slot 能力、清单 slots 白名单与登记名额，
+   * 同插件再次登记替换前一份，返回的释放函数进入 disposer 集合，停用随引擎清理。
+   */
+  onSlotDocument(slot: SlotName, handler: SlotDocumentHandler): () => void
 }
 
 /**

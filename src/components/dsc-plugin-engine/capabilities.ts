@@ -30,9 +30,11 @@ import {
   declareSlot,
   declareSlotActionHandler,
   declareSlotDataHandler,
+  declareSlotDocumentHandler,
   forgetSlot,
   forgetSlotActionHandler,
   forgetSlotDataHandler,
+  forgetSlotDocumentHandler,
   type SlotName,
 } from './pluginSlots.js'
 import { runProviderCapability, type ProviderRunDeps } from './providerRun.js'
@@ -542,6 +544,21 @@ export const createPluginContext = ({
       declareSlotDataHandler(manifest.id, handler)
       const dispose = () => {
         forgetSlotDataHandler(manifest.id)
+      }
+      record.disposers.add(dispose)
+      return dispose
+    },
+    /**
+     * 登记异步文档通道。授权与登记名额口径同 onSlotAction/onSlotData;
+     * 宿主只在已登记页面确有 document 区块时调用, 每次回调都做错误隔离与超时兜底。
+     */
+    onSlotDocument: (slot, handler) => {
+      ensureGranted('ui:slot')
+      ensureSlotGranted(slot)
+      takeToken('ui:slot')
+      declareSlotDocumentHandler(manifest.id, handler)
+      const dispose = () => {
+        forgetSlotDocumentHandler(manifest.id)
       }
       record.disposers.add(dispose)
       return dispose

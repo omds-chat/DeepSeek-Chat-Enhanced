@@ -1,4 +1,3 @@
-import clsx from 'clsx'
 import { useTranslate } from '../../i18n/index.js'
 import { MobileHeader } from '../session/MobileHeader.js'
 import { IconChevronRightOutline14 } from '../base/icons.js'
@@ -22,8 +21,11 @@ export const PluginPageView = ({
   siderCollapsed,
 }: {
   page: SlotPageRef
-  siderCollapsed: boolean
+  /** 兼容保留: 折叠窄轨已参与布局流, 页面不再按折叠态做让位。 */
+  siderCollapsed?: boolean
 }) => {
+  // 仅为兼容既有调用保留, 不参与任何样式或布局
+  void siderCollapsed
   const t = useTranslate()
   const isMobile = useIsMobile()
   const { state, model, pluginName, snapshot, formModel, runAction } = useSlotPageModel(page)
@@ -31,8 +33,7 @@ export const PluginPageView = ({
   return (
     <div className={detailStyles.page}>
       {isMobile ? <MobileHeader /> : null}
-      {/* 侧边栏收起后左上角是悬浮按钮组，面包屑必须让开，否则会压在按钮下面 */}
-      <div className={clsx(detailStyles.header, siderCollapsed && styles.headerCollapsed)}>
+      <div className={detailStyles.header}>
         {/* 会话标签页的「返回会话」由标签栏的「对话」项承担, 只有其它槽位保留这个页头按钮 */}
         {page.slot !== 'conversation.tabs' ? (
           // 返回一律回到会话: 纯面板导航, 不恢复进入前的会话, 不触发会话读取
@@ -52,6 +53,7 @@ export const PluginPageView = ({
         <div className={detailStyles.empty}>{t('pluginPagesLoadFailed')}</div>
       ) : (
         <PluginPageBody
+          page={page}
           model={model}
           pluginName={pluginName}
           snapshot={snapshot}

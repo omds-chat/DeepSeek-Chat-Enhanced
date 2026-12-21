@@ -30,7 +30,8 @@ const SettingsPluginPage = ({
   onBack: () => void
 }) => {
   const t = useTranslate()
-  const { state, model, snapshot, formModel, runAction } = useSlotPageModel(pageRef(page.pluginId, page.id))
+  const currentRef = pageRef(page.pluginId, page.id)
+  const { state, model, snapshot, formModel, runAction } = useSlotPageModel(currentRef)
   return (
     <>
       <div className={styles.settingsPageHead}>
@@ -45,6 +46,7 @@ const SettingsPluginPage = ({
         <div className={styles.settingsPageEmpty}>{t('pluginPagesLoadFailed')}</div>
       ) : (
         <PluginPageBlocks
+          page={currentRef}
           model={model}
           snapshot={snapshot}
           formModel={formModel}
