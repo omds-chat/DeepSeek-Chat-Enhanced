@@ -1,5 +1,15 @@
 import { create } from 'zustand'
-import { isChatProviderRouteActive, useSettings } from '../../services/settings.js'
+import { selectChatProviderCandidates } from '../../services/chat/providerSettings.js'
+import {
+  loadProviderEngine,
+  type MainChatProviderEngine,
+} from '../../services/chat/providerRuntime.js'
+import {
+  isChatProviderRouteActive,
+  resolveChatProviderRoute,
+  useSettings,
+  type ChatProviderSettings,
+} from '../../services/settings.js'
 import { selectPanel } from '../plugins/pluginViewState.js'
 import { closeMobileSider } from '../sider/mobileSiderState.js'
 
@@ -43,18 +53,56 @@ export const ensureApiKey = () => {
   return false
 }
 
-/** 聊天是否已有可用凭据：宿主 DeepSeek Key，或已显式启用完整配置的供应端点路由。 */
-export const hasChatCredentials = () => {
+/**
+ * 等待供应端点恢复完成后，检查启用中的路由所选来源仍是生效的主聊天候选。
+ * 仅配置字段齐全不代表来源可用；路由未启用或引擎缺失、恢复失败、来源失效均返回 false。
+ */
+export const validateChatProviderRouteAvailability = async (
+  chatProvider: ChatProviderSettings,
+  loadEngine: () => Promise<MainChatProviderEngine | null> = loadProviderEngine
+): Promise<boolean> => {
+  const route = resolveChatProviderRoute(chatProvider)
+  if (route === null) {
+    return false
+  }
+  let engine: MainChatProviderEngine | null
+  try {
+    engine = await loadEngine()
+  } catch {
+    return false
+  }
+  if (engine === null) {
+    return false
+  }
+  try {
+    await engine.providersReady()
+    return selectChatProviderCandidates(engine.sourceRegistry().sources).some(
+      (source) => source.id === route.sourceId
+    )
+  } catch {
+    return false
+  }
+}
+
+/** 聊天是否已有可用凭据：宿主 DeepSeek Key，或经调用方校验可用的供应端点路由。 */
+export const hasChatCredentials = (providerAvailable = false) => {
   const { apiKey, chatProvider } = useSettings.getState()
-  return Boolean(apiKey) || isChatProviderRouteActive(chatProvider)
+  return Boolean(apiKey) || (providerAvailable && isChatProviderRouteActive(chatProvider))
 }
 
 /**
- * 发送 / 编辑提问前的门控：有宿主 Key 或已启用供应端点路由时放行，
+ * 发送 / 编辑提问前的门控：有宿主 Key，或启用中的供应端点路由所选来源仍可用时放行；
  * 否则弹出宿主 DeepSeek API Key 填写框。只服务聊天入口，附件与语音仍由 ensureApiKey 把关。
  */
-export const ensureChatCredentials = () => {
-  if (hasChatCredentials()) {
+export const ensureChatCredentials = async (): Promise<boolean> => {
+  const { apiKey, chatProvider } = useSettings.getState()
+  if (apiKey) {
+    return true
+  }
+  if (
+    isChatProviderRouteActive(chatProvider) &&
+    (await validateChatProviderRouteAvailability(chatProvider))
+  ) {
     return true
   }
   useSettingsDialog.setState({ open: true })

@@ -4,6 +4,11 @@
  */
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
+import type { CoreSourceDescriptor } from '../../components/dsc-core/source-catalog.js'
+import {
+  setProviderEngineLoader,
+  type MainChatProviderEngine,
+} from '../../services/chat/providerRuntime.js'
 import { useSettings } from '../../services/settings.js'
 import { openMobileSider, useMobileSider } from '../sider/mobileSiderState.js'
 import { usePluginView } from '../plugins/pluginViewState.js'
@@ -15,6 +20,7 @@ import {
   openSettings,
   selectSettingsSection,
   useSettingsDialog,
+  validateChatProviderRouteAvailability,
   type SettingsSection,
 } from './settingsDialogState.js'
 
@@ -26,6 +32,24 @@ const provider = {
   sourceId: 'gateway',
   model: 'gpt-x',
 }
+const gatewaySource: CoreSourceDescriptor = {
+  id: 'gateway',
+  label: 'Gateway',
+  format: 'openai-chat',
+  baseUrl: 'https://gateway.example.com',
+  capabilities: ['text.generate'],
+}
+const fakeEngine = (
+  sources: CoreSourceDescriptor[] = [gatewaySource],
+  ready: () => Promise<void> = () => Promise.resolve()
+): MainChatProviderEngine => ({
+  providersReady: ready,
+  sourceRegistry: () =>
+    ({ sources }) as unknown as ReturnType<MainChatProviderEngine['sourceRegistry']>,
+  hostProviderText: async () => {
+    throw new Error('unexpected hostProviderText in credential gate tests')
+  },
+})
 
 const resetState = (): void => {
   useSettingsDialog.setState({ open: false, section: 'general' })
@@ -34,9 +58,15 @@ const resetState = (): void => {
   useSettings.setState({ apiKey: originalApiKey, chatProvider: originalChatProvider })
 }
 
-beforeEach(resetState)
+beforeEach(() => {
+  resetState()
+  setProviderEngineLoader(async () => fakeEngine())
+})
 
-afterEach(resetState)
+afterEach(() => {
+  resetState()
+  setProviderEngineLoader(null)
+})
 
 test('selectSettingsSection 只切换分组，不改弹窗开关与当前面板', () => {
   useSettingsDialog.setState({ open: true, section: 'general' })
@@ -117,21 +147,23 @@ test('ensureApiKey 将空字符串 API Key 按 falsy 处理并打开弹窗', () 
   assert.equal(useSettings.getState().apiKey, '')
 })
 
-test('ensureChatCredentials 在供应端点路由有效且无宿主 Key 时放行，不弹宿主 Key 框', () => {
+test('ensureChatCredentials 在供应端点路由有效且无宿主 Key 时放行，不弹宿主 Key 框', async () => {
   useSettings.setState({ apiKey: null, chatProvider: provider })
   useSettingsDialog.setState({ open: false, section: 'general' })
-  assert.equal(hasChatCredentials(), true)
-  assert.equal(ensureChatCredentials(), true)
+  assert.equal(hasChatCredentials(), false)
+  assert.equal(hasChatCredentials(true), true)
+  assert.equal(await ensureChatCredentials(), true)
   assert.equal(useSettingsDialog.getState().open, false)
 })
 
-test('ensureChatCredentials 在宿主 Key 存在时放行且不改聊天路由', () => {
+test('ensureChatCredentials 在宿主 Key 存在时放行且不改聊天路由', async () => {
   useSettings.setState({ apiKey: 'sk-existing', chatProvider: originalChatProvider })
-  assert.equal(ensureChatCredentials(), true)
+  assert.equal(hasChatCredentials(), true)
+  assert.equal(await ensureChatCredentials(), true)
   assert.equal(useSettingsDialog.getState().open, false)
 })
 
-test('ensureChatCredentials 在实验关闭、legacy 或配置不完整时仍要求宿主 Key', () => {
+test('ensureChatCredentials 在实验关闭、legacy 或配置不完整时仍要求宿主 Key', async () => {
   const incomplete = [
     { ...provider, experimental: false },
     { ...provider, mode: 'legacy' as const },
@@ -142,7 +174,8 @@ test('ensureChatCredentials 在实验关闭、legacy 或配置不完整时仍要
     useSettings.setState({ apiKey: null, chatProvider })
     useSettingsDialog.setState({ open: false, section: 'general' })
     assert.equal(hasChatCredentials(), false)
-    assert.equal(ensureChatCredentials(), false)
+    assert.equal(hasChatCredentials(true), false)
+    assert.equal(await ensureChatCredentials(), false)
     assert.equal(useSettingsDialog.getState().open, true)
   }
 })
@@ -152,4 +185,63 @@ test('ensureApiKey 仍只认宿主 DeepSeek Key，不被供应端点路由放行
   useSettingsDialog.setState({ open: false, section: 'general' })
   assert.equal(ensureApiKey(), false)
   assert.equal(useSettingsDialog.getState().open, true)
+})
+
+test('validateChatProviderRouteAvailability 等 providersReady 后按生效候选判断来源', async () => {
+  let sources: CoreSourceDescriptor[] = []
+  let releaseReady!: () => void
+  const engine: MainChatProviderEngine = {
+    providersReady: () =>
+      new Promise<void>((resolve) => {
+        releaseReady = resolve
+      }),
+    sourceRegistry: () =>
+      ({ sources }) as unknown as ReturnType<MainChatProviderEngine['sourceRegistry']>,
+    hostProviderText: async () => {
+      throw new Error('unexpected hostProviderText in credential gate tests')
+    },
+  }
+  const pending = validateChatProviderRouteAvailability(provider, async () => engine)
+  let settled = false
+  void pending.then(() => {
+    settled = true
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(settled, false)
+  sources = [gatewaySource]
+  releaseReady()
+  assert.equal(await pending, true)
+
+  let loaderCalls = 0
+  assert.equal(
+    await validateChatProviderRouteAvailability({ ...provider, experimental: false }, async () => {
+      loaderCalls += 1
+      return engine
+    }),
+    false
+  )
+  assert.equal(loaderCalls, 0)
+})
+
+test('ensureChatCredentials 在来源停用、能力不兼容、引擎缺失或恢复失败时退回宿主 Key 弹窗', async () => {
+  const unavailable: Array<() => Promise<MainChatProviderEngine | null>> = [
+    async () => fakeEngine([]),
+    async () => fakeEngine([{ ...gatewaySource, format: 'anthropic-messages' }]),
+    async () => fakeEngine([{ ...gatewaySource, capabilities: ['models.list'] }]),
+    async () => null,
+    async () => {
+      throw new Error('engine load failed')
+    },
+    async () => fakeEngine([gatewaySource], () => Promise.reject(new Error('restore failed'))),
+  ]
+  for (const load of unavailable) {
+    setProviderEngineLoader(load)
+    useSettings.setState({ apiKey: null, chatProvider: provider })
+    useSettingsDialog.setState({ open: false, section: 'general' })
+    assert.equal(await validateChatProviderRouteAvailability(provider), false)
+    assert.equal(await ensureChatCredentials(), false)
+    assert.equal(useSettingsDialog.getState().open, true)
+    assert.deepEqual(useSettings.getState().chatProvider, provider)
+    assert.equal(ensureApiKey(), false)
+  }
 })

@@ -8,6 +8,7 @@ import {
   type SessionFile,
   type SessionIndexEntry,
 } from './format.js'
+import type { ProviderChatSnapshot } from '../types.js'
 
 /**
  * 按格式定义校验，返回只含已定义字段的新对象：容器与元数据严格校验，无法解析的内容片段丢弃。
@@ -24,6 +25,9 @@ const record = (value: unknown): Record<string, unknown> =>
     : invalid()
 
 const string: Read<string> = (value) => (typeof value === 'string' ? value : invalid())
+
+const nonEmptyString: Read<string> = (value) =>
+  typeof value === 'string' && value.trim() !== '' ? value : invalid()
 
 const boolean: Read<boolean> = (value) => (typeof value === 'boolean' ? value : invalid())
 
@@ -67,6 +71,7 @@ const oneOf =
 
 const tipStyle = oneOf('INFO', 'WARNING', 'CAUTION')
 const searchStatus = oneOf('WIP', 'FINISHED', 'FAILED')
+const stopReason = oneOf('end_turn', 'max_tokens', 'tool_use', 'refusal')
 const toolMetadata = (item: Record<string, unknown>) => ({
   ...('stage_id' in item ? { stage_id: count(item.stage_id) } : {}),
   ...('group_id' in item ? { group_id: count(item.group_id) } : {}),
@@ -197,6 +202,16 @@ const fragment: Read<Fragment | null> = (value) => {
   }
 }
 
+const providerSnapshot: Read<ProviderChatSnapshot> = (value) => {
+  const item = record(value)
+  return {
+    sourceId: nonEmptyString(item.sourceId),
+    label: string(item.label),
+    format: oneOf('openai-chat')(item.format),
+    model: nonEmptyString(item.model),
+  }
+}
+
 const message: Read<ChatMessage> = (value) => {
   const item = record(value)
   return {
@@ -217,6 +232,8 @@ const message: Read<ChatMessage> = (value) => {
     accumulated_token_usage: count(item.accumulated_token_usage),
     inserted_at: time(item.inserted_at),
     fragments: list(fragment)(item.fragments).filter((item): item is Fragment => item !== null),
+    ...('provider' in item ? { provider: providerSnapshot(item.provider) } : {}),
+    ...('stop_reason' in item ? { stop_reason: stopReason(item.stop_reason) } : {}),
   }
 }
 

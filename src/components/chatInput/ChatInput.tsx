@@ -64,6 +64,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const togglesRef = useRef<HTMLDivElement>(null)
+  const sendingRef = useRef(false)
 
   useLayoutEffect(() => {
     const toggles = togglesRef.current
@@ -167,33 +168,38 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     draftReady &&
     !(providerActive && attachments.length > 0)
 
-  const send = () => {
-    if (useChatStore.getState().importingHistory || voice.status !== 'idle') {
+  const send = async () => {
+    if (sendingRef.current || useChatStore.getState().importingHistory || voice.status !== 'idle') {
       return
     }
-    const currentDraft = getDraft(sessionId)
-    if (isChatProviderRouteActive(useSettings.getState().chatProvider)) {
-      if (currentDraft.attachments.length > 0) {
-        showToast({ key: 'replyProviderAttachmentUnsupported' })
+    sendingRef.current = true
+    try {
+      const currentDraft = getDraft(sessionId)
+      if (isChatProviderRouteActive(useSettings.getState().chatProvider)) {
+        if (currentDraft.attachments.length > 0) {
+          showToast({ key: 'replyProviderAttachmentUnsupported' })
+          return
+        }
+        // 搜索开关不适用于供应端点：发送前确保遗留/导入的 true 不会触发拒绝
+        if (useSettings.getState().search) {
+          setSearch(false)
+        }
+      }
+      if (!prepareDraftMessage(currentDraft, useUploads.getState().tasks)) {
         return
       }
-      // 搜索开关不适用于供应端点：发送前确保遗留/导入的 true 不会触发拒绝
-      if (useSettings.getState().search) {
-        setSearch(false)
+      // 文本与上传完成态由提交动作读取最新快照，不使用上一次渲染的草稿。
+      if (!(await ensureChatCredentials()) || !sendMessage(sessionId)) {
+        return
       }
-    }
-    if (!prepareDraftMessage(currentDraft, useUploads.getState().tasks)) {
-      return
-    }
-    // 文本与上传完成态由提交动作读取最新快照，不使用上一次渲染的草稿。
-    if (!ensureChatCredentials() || !sendMessage(sessionId)) {
-      return
-    }
-    stopReadAloud()
-    if (isMobile) {
-      textareaRef.current?.blur()
-    } else {
-      textareaRef.current?.focus()
+      stopReadAloud()
+      if (isMobile) {
+        textareaRef.current?.blur()
+      } else {
+        textareaRef.current?.focus()
+      }
+    } finally {
+      sendingRef.current = false
     }
   }
 
@@ -230,7 +236,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault()
-              send()
+              void send()
             }
           }}
           onPaste={(event) => {
@@ -346,7 +352,9 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
               className={clsx(styles.sendButton, !canSend && styles.disabled)}
               aria-label={t('send')}
               aria-disabled={!canSend}
-              onClick={send}
+              onClick={() => {
+                void send()
+              }}
             >
               <IconSendOutline16 />
             </button>

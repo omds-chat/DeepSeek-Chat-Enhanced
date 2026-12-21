@@ -168,10 +168,11 @@ const assistantFragments = (message: AssistantMessage): Fragment[] => {
   // 错误、拒绝提示作为模板保存，导入后仍不进上下文。
   // 正常空回复不补造提示。
   // 已有的模板直接沿用，避免反复导入导出时重复追加提示。
+  // 供应端点 refusal 的正文由端点返回并保留，不追加内置直连的拒绝模板。
   const hasTemplate = blocks.some((block) => block.type === 'text' && block.isTemplate)
   if (
     (message.status === 'error' && message.error) ||
-    (!hasTemplate && message.stopReason === 'refusal')
+    (message.provider === undefined && !hasTemplate && message.stopReason === 'refusal')
   ) {
     const notice = describeReply(message)
     if (notice) {
@@ -181,8 +182,9 @@ const assistantFragments = (message: AssistantMessage): Fragment[] => {
   return fragments
 }
 
-const replyStatus = ({ status, stopReason }: AssistantMessage): ChatMessageStatus => {
-  if (stopReason === 'refusal') {
+const replyStatus = ({ status, stopReason, provider }: AssistantMessage): ChatMessageStatus => {
+  // CONTENT_FILTER 是内置直连拒绝的归档语义，导入时会丢弃普通正文；供应端点拒绝不写入它。
+  if (provider === undefined && stopReason === 'refusal') {
     return 'CONTENT_FILTER'
   }
   switch (status) {
@@ -243,6 +245,13 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
       parent_id: message.parentId ? (ids.get(message.parentId) ?? null) : null,
     }
     const reply = message.role === 'assistant' ? message : firstReply.get(message.id)
+    const providerFields =
+      message.role === 'assistant' && message.provider !== undefined
+        ? {
+            provider: { ...message.provider },
+            ...(message.stopReason === undefined ? {} : { stop_reason: message.stopReason }),
+          }
+        : {}
     return {
       ...tree,
       role: message.role === 'user' ? 'USER' : 'ASSISTANT',
@@ -253,6 +262,7 @@ export const toSessionFile = (original: Session, exportImage: ExportImage): Sess
       inserted_at: iso(message.createdAt),
       fragments:
         message.role === 'user' ? userFragments(message, exportImage) : assistantFragments(message),
+      ...providerFields,
     }
   })
   const current = getVisibleMessages(session).at(-1)

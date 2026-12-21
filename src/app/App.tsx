@@ -82,8 +82,8 @@ export const App = () => {
 
   useEffect(() => {
     void initChat()
-    // 首次打开在设置里输入 API Key；已显式启用供应端点路由时不再要求宿主 Key
-    ensureChatCredentials()
+    // 首次打开在设置里输入 API Key；显式启用且来源可用的供应端点路由不要求宿主 Key
+    void ensureChatCredentials()
   }, [])
 
   return (

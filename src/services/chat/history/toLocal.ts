@@ -211,18 +211,22 @@ const replyStatus: Record<ChatMessage['status'], ReplyStatus> = {
 const toAssistant = (message: ChatMessage): AssistantMessage => {
   const id = String(message.id)
   const blocks = toBlocks(message.fragments, id)
-  const refused = message.status === 'CONTENT_FILTER'
+  const provider = message.provider
+  const refused = provider === undefined && message.status === 'CONTENT_FILTER'
+  const stopReason: AssistantMessage['stopReason'] =
+    provider !== undefined ? message.stop_reason : refused ? 'refusal' : undefined
   return {
     id,
     role: 'assistant',
     createdAt: time(message.inserted_at),
-    model: null,
+    model: provider?.model ?? null,
     thinking: message.thinking_enabled,
     search: message.search_enabled,
     prefix: false,
     status: replyStatus[message.status],
-    // 拒绝回复丢弃模型正文和思考，保留模板提示与工具步骤。
-    ...(refused ? { stopReason: 'refusal' as const } : {}),
+    // 内置直连拒绝丢弃模型正文和思考，保留模板提示与工具步骤；供应端点回复保留原块与来源快照。
+    ...(stopReason === undefined ? {} : { stopReason }),
+    ...(provider === undefined ? {} : { provider: { ...provider } }),
     blocks: refused
       ? blocks.filter(
           (block) => block.type !== 'thinking' && (block.type !== 'text' || block.isTemplate)

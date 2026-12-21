@@ -319,7 +319,9 @@ const settleInterrupted = (session: Session): Session => {
     ...session,
     messages: session.messages.map((m) =>
       m.role === 'assistant' && (m.status === 'pending' || m.status === 'streaming')
-        ? settleReply(m, 'stopped', session.updatedAt)
+        ? m.provider !== undefined
+          ? settleProviderChatReply(m, 'stopped', session.updatedAt)
+          : settleReply(m, 'stopped', session.updatedAt)
         : m
     ),
   }

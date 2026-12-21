@@ -45,6 +45,7 @@ export const UserMessage = memo(function UserMessage({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(message.content)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const sendingRef = useRef(false)
   const isMobile = useIsMobile()
   const canSend = !busy && (draft.trim() !== '' || message.files.length > 0)
 
@@ -56,8 +57,8 @@ export const UserMessage = memo(function UserMessage({
     }
   }, [editing, draft])
 
-  const sendEdit = () => {
-    if (!canSend) {
+  const sendEdit = async () => {
+    if (!canSend || sendingRef.current) {
       return
     }
     // 供应端点模式不改写带附件的历史提问：重新发送会被端点拒绝，也不能退回 DeepSeek 上传
@@ -68,9 +69,14 @@ export const UserMessage = memo(function UserMessage({
       showToast({ key: 'replyProviderAttachmentUnsupported' })
       return
     }
-    if (ensureChatCredentials() && editMessage(sessionId, message.id, draft.trim())) {
-      stopReadAloud()
-      setEditing(false)
+    sendingRef.current = true
+    try {
+      if ((await ensureChatCredentials()) && editMessage(sessionId, message.id, draft.trim())) {
+        stopReadAloud()
+        setEditing(false)
+      }
+    } finally {
+      sendingRef.current = false
     }
   }
 
@@ -113,7 +119,7 @@ export const UserMessage = memo(function UserMessage({
                 setEditing(false)
               } else if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !isMobile) {
                 event.preventDefault()
-                sendEdit()
+                void sendEdit()
               }
             }}
           />
@@ -121,7 +127,13 @@ export const UserMessage = memo(function UserMessage({
             <Button size="s" variant="outlined" onClick={() => setEditing(false)}>
               {t('cancel')}
             </Button>
-            <Button size="s" disabled={!canSend} onClick={sendEdit}>
+            <Button
+              size="s"
+              disabled={!canSend}
+              onClick={() => {
+                void sendEdit()
+              }}
+            >
               {t('send')}
             </Button>
           </div>

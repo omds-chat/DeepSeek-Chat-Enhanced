@@ -82,6 +82,7 @@ const { useSettings } = await import('../../settings.js')
 const { BackupError } = await import('./errors.js')
 const { toIndexEntry, toSessionFile } = await import('./toArchive.js')
 const { readSessionFile } = await import('./schema.js')
+const { toLocalSession } = await import('./toLocal.js')
 
 beforeEach(() => {
   installGlobals()
@@ -949,4 +950,86 @@ test('导出的会话文件通过归档格式校验', () => {
   )
 
   assert.deepEqual(readSessionFile(JSON.parse(JSON.stringify(file))), file)
+})
+
+test('供应端点 refusal 导出不补模板，经归档校验与导入后保留正文、思考、来源快照和拒绝原因', () => {
+  const providerSnapshot = {
+    sourceId: 'gateway',
+    label: 'Gateway',
+    format: 'openai-chat' as const,
+    model: 'vendor/reasoning-7',
+  }
+  const file = toSessionFile(
+    sessionOf([
+      user('u1', { createdAt: T0 }),
+      reply('a1', {
+        createdAt: T1,
+        model: 'vendor/reasoning-7',
+        stopReason: 'refusal',
+        provider: providerSnapshot,
+        blocks: [
+          { type: 'thinking', thinking: '推理', startedAt: T0, endedAt: T1 },
+          { type: 'text', text: '已到达正文' },
+        ],
+      }),
+    ]),
+    noExport
+  )
+  const exported = file.messages[1]
+  assert.equal(exported?.status, 'FINISHED')
+  assert.deepEqual(exported?.fragments, [
+    { type: 'THINK', content: '推理', elapsed_secs: 1 },
+    { type: 'RESPONSE', content: '已到达正文' },
+  ])
+  assert.deepEqual(exported?.provider, providerSnapshot)
+  assert.equal(exported?.stop_reason, 'refusal')
+
+  const validated = readSessionFile(JSON.parse(JSON.stringify(file)))
+  assert.deepEqual(validated, file)
+  const message = toLocalSession(validated).session.messages.at(-1)
+  assert.ok(message?.role === 'assistant')
+  assert.equal(message.status, 'done')
+  assert.equal(message.stopReason, 'refusal')
+  assert.equal(message.model, 'vendor/reasoning-7')
+  assert.deepEqual(message.provider, providerSnapshot)
+  assert.equal(message.prefix, false)
+  assert.deepEqual(message.blocks, [
+    { type: 'thinking', thinking: '推理', elapsedSeconds: 1 },
+    { type: 'text', text: '已到达正文' },
+  ])
+  assert.equal(
+    message.blocks.some((block) => block.type === 'text' && block.isTemplate === true),
+    false
+  )
+})
+
+test('供应端点普通回复经归档往返保留来源快照与任意模型 id', () => {
+  const providerSnapshot = {
+    sourceId: 'gateway',
+    label: 'Gateway',
+    format: 'openai-chat' as const,
+    model: 'vendor/model-7b',
+  }
+  const file = toSessionFile(
+    sessionOf([
+      user('u1', { createdAt: T0 }),
+      reply('a1', {
+        createdAt: T1,
+        model: 'vendor/model-7b',
+        stopReason: 'max_tokens',
+        provider: providerSnapshot,
+        blocks: [{ type: 'text', text: '截断的供应商回答' }],
+      }),
+    ]),
+    noExport
+  )
+  const validated = readSessionFile(JSON.parse(JSON.stringify(file)))
+  assert.equal(validated.messages[1]?.status, 'INCOMPLETE')
+  const message = toLocalSession(validated).session.messages.at(-1)
+  assert.ok(message?.role === 'assistant')
+  assert.equal(message.model, 'vendor/model-7b')
+  assert.deepEqual(message.provider, providerSnapshot)
+  assert.equal(message.stopReason, 'max_tokens')
+  assert.equal(message.prefix, false)
+  assert.deepEqual(message.blocks, [{ type: 'text', text: '截断的供应商回答' }])
 })

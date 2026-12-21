@@ -6,6 +6,9 @@
  * - 可空字段用 null 表示；可选字段允许缺省。
  */
 
+import type { StopReason } from '../../api/types.js'
+import type { ProviderChatSnapshot } from '../types.js'
+
 /** 2026-11-11T02:33:23.270Z */
 export type Iso8601Utc = string
 
@@ -62,6 +65,10 @@ export type ChatMessage = {
   inserted_at: Iso8601Utc
   /** 按发生顺序排列 */
   fragments: Fragment[]
+  /** 仅供应端点回复携带的来源快照；旧归档缺省时按内置直连解释 */
+  provider?: ProviderChatSnapshot
+  /** 仅供应端点回复携带的结束原因快照；旧归档缺省时不还原 */
+  stop_reason?: StopReason
 }
 
 /** 用户的提问 */
