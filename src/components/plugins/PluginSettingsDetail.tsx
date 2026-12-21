@@ -2,13 +2,12 @@ import { useMemo } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { verdictText } from '../../i18n/pluginVerdicts.js'
 import { getPluginEngine } from '../dsc-plugin-engine/index.js'
-import type { SettingFieldDescriptor } from '../dsc-plugin-engine/index.js'
 import type { PluginStateView } from '../dsc-plugin-engine/types.js'
 import { Button } from '../base/Button.js'
 import { IconChevronRightOutline14 } from '../base/icons.js'
 import { showToast } from '../base/toastState.js'
 import { SettingsFieldRow, settingFieldLabel } from './settings/fields.js'
-import { useSettingsForm } from './settings/useSettingsForm.js'
+import { settingsFieldRows, useSettingsForm } from './settings/useSettingsForm.js'
 import styles from './settings/PluginSettings.module.css'
 
 /**
@@ -102,37 +101,28 @@ export const PluginSettingsDetail = ({
               <div className={styles.empty}>{t('pluginSettingsLoadFailed')}</div>
             ) : model && snapshot ? (
               <div className={styles.fields}>
-                {fields.map((field: SettingFieldDescriptor) => {
-                  const draft = snapshot.fields.find((item) => item.key === field.key)
-                  const secret = snapshot.secrets.find((item) => item.key === field.key) ?? null
-                  if (!draft) {
-                    return null
-                  }
-                  return (
-                    <SettingsFieldRow
-                      key={field.key}
-                      field={field}
-                      draft={draft}
-                      secret={secret}
-                      label={settingFieldLabel(field, t)}
-                      onSwitchChange={(value) => model.change(field.key, value, field)}
-                      onTextChange={(value) => model.change(field.key, value, field)}
-                      onSecretChange={(value) => model.changeSecret(field.key, value)}
-                      onSelectChange={(value) => model.change(field.key, value, field)}
-                      onReset={() => model.resetField(field)}
-                      onSecretReset={() => {
-                        void facade
-                          ?.reset(field.key)
-                          .then((result) => {
-                            if (result.ok) {
-                              model.secretCleared(field.key)
-                            }
-                          })
-                          .catch(() => undefined)
-                      }}
-                    />
-                  )
-                })}
+                {settingsFieldRows(fields, snapshot).map((row) => (
+                  <SettingsFieldRow
+                    key={row.field.key}
+                    row={row}
+                    label={settingFieldLabel(row.field, t)}
+                    onSwitchChange={(value) => model.change(row.field.key, value, row.field)}
+                    onTextChange={(value) => model.change(row.field.key, value, row.field)}
+                    onSecretChange={(value) => model.changeSecret(row.field.key, value)}
+                    onSelectChange={(value) => model.change(row.field.key, value, row.field)}
+                    onReset={() => model.resetField(row.field)}
+                    onSecretReset={() => {
+                      void facade
+                        ?.reset(row.field.key)
+                        .then((result) => {
+                          if (result.ok) {
+                            model.secretCleared(row.field.key)
+                          }
+                        })
+                        .catch(() => undefined)
+                    }}
+                  />
+                ))}
               </div>
             ) : null}
           </section>

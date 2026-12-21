@@ -51,6 +51,52 @@ export type SettingsFormSnapshot = {
   saveFailed: boolean
 }
 
+/** 可渲染的一行字段：普通字段必须有草稿，secret 字段只依赖独立的密钥状态 */
+export type SettingsFieldRowModel =
+  | {
+      kind: 'draft'
+      field: SettingFieldDescriptor
+      draft: SettingsFieldDraft
+      secret: null
+    }
+  | {
+      kind: 'secret'
+      field: SettingFieldDescriptor
+      draft: null
+      secret: SecretFieldState
+    }
+
+const draftFieldTypes = new Set<string>(['switch', 'select', 'number', 'text'])
+
+/**
+ * 按描述顺序把快照对照成可渲染的字段行。
+ * secret 字段不进入 fields 草稿，只按 secrets 状态渲染；
+ * 普通字段缺少草稿、未知类型或对应状态缺失时跳过该行。
+ */
+export const settingsFieldRows = (
+  fields: readonly SettingFieldDescriptor[],
+  snapshot: SettingsFormSnapshot
+): SettingsFieldRowModel[] => {
+  const rows: SettingsFieldRowModel[] = []
+  for (const field of fields) {
+    if (field.type === 'secret') {
+      const secret = snapshot.secrets.find((item) => item.key === field.key)
+      if (secret) {
+        rows.push({ kind: 'secret', field, draft: null, secret })
+      }
+      continue
+    }
+    if (!draftFieldTypes.has(field.type)) {
+      continue
+    }
+    const draft = snapshot.fields.find((item) => item.key === field.key)
+    if (draft) {
+      rows.push({ kind: 'draft', field, draft, secret: null })
+    }
+  }
+  return rows
+}
+
 /** 保存函数：把整批条目交给门面，全部成功才算成功 */
 export type SettingsSaveEntries = (entries: readonly SettingsSaveEntry[]) => Promise<boolean>
 

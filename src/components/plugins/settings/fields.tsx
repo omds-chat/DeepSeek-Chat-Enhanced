@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import { useTranslate, type TranslationKey, type TranslationParams } from '../../../i18n/index.js'
 import { Select } from '../../base/Select.js'
 import type { SettingFieldDescriptor } from '../../dsc-plugin-engine/index.js'
-import type { SettingsFieldDraft, SecretFieldState } from './useSettingsForm.js'
+import type { SettingsFieldRowModel } from './useSettingsForm.js'
 import styles from './PluginSettings.module.css'
 
 /**
@@ -59,12 +59,10 @@ const InputControl = ({
   />
 )
 
-/** 单个字段行：标签、覆盖徽标、重置按钮、控件与错误行 */
+/** 单个字段行：标签、状态徽标、重置按钮、控件与错误行 */
 export const SettingsFieldRow = ({
-  field,
-  draft,
+  row,
   label,
-  secret,
   onSwitchChange,
   onTextChange,
   onSecretChange,
@@ -72,12 +70,9 @@ export const SettingsFieldRow = ({
   onReset,
   onSecretReset,
 }: {
-  field: SettingFieldDescriptor
-  draft: SettingsFieldDraft
+  row: SettingsFieldRowModel
   /** 解析后的标签文案：labelKey 走宿主字典，label 直给 */
   label: string
-  /** secret 字段的状态；非 secret 字段为 null */
-  secret: SecretFieldState | null
   onSwitchChange: (value: boolean) => void
   onTextChange: (value: string) => void
   onSecretChange: (value: string) => void
@@ -86,67 +81,73 @@ export const SettingsFieldRow = ({
   onSecretReset: () => void
 }) => {
   const t = useTranslate()
-  const showReset = field.type === 'secret' ? secret?.configured === true : draft.overridden || draft.dirty
-  const problem = draft.problem
+  const field = row.field
   return (
     <div className={styles.field}>
       <div className={styles.fieldHead}>
         <span className={styles.label}>{label}</span>
-        {field.type === 'secret' ? (
-          <span className={styles.badge}>
-            {t(secret?.configured ? 'pluginSettingsSecretConfigured' : 'pluginSettingsSecretNotConfigured')}
-          </span>
+        {row.kind === 'secret' ? (
+          <>
+            <span className={styles.badge}>
+              {t(row.secret.configured ? 'pluginSettingsSecretConfigured' : 'pluginSettingsSecretNotConfigured')}
+            </span>
+            {row.secret.configured ? (
+              <button type="button" className={styles.resetButton} onClick={onSecretReset}>
+                {t('pluginSettingsReset')}
+              </button>
+            ) : null}
+          </>
         ) : (
-          draft.overridden ? <span className={styles.badge}>{t('pluginSettingsOverridden')}</span> : null
+          <>
+            {row.draft.overridden ? (
+              <span className={styles.badge}>{t('pluginSettingsOverridden')}</span>
+            ) : null}
+            {row.draft.overridden || row.draft.dirty ? (
+              <button type="button" className={styles.resetButton} onClick={onReset}>
+                {t('pluginSettingsReset')}
+              </button>
+            ) : null}
+          </>
         )}
-        {field.type === 'secret' && secret?.configured ? (
-          <button type="button" className={styles.resetButton} onClick={onSecretReset}>
-            {t('pluginSettingsReset')}
-          </button>
-        ) : null}
-        {field.type !== 'secret' && showReset ? (
-          <button type="button" className={styles.resetButton} onClick={onReset}>
-            {t('pluginSettingsReset')}
-          </button>
-        ) : null}
       </div>
       <div className={styles.controlRow}>
-        {field.type === 'switch' ? (
-          <SwitchControl draft={draft.draft === true} onChange={onSwitchChange} />
-        ) : field.type === 'select' ? (
-          <Select
-            value={String(draft.draft)}
-            ariaLabel={label}
-            options={(field.options ?? []).map((option) => ({
-              value: option.value,
-              label: typeof option.labelKey === 'string' ? t(option.labelKey as TranslationKey) : (option.label ?? option.value),
-            }))}
-            onChange={onSelectChange}
-          />
-        ) : field.type === 'secret' ? (
+        {row.kind === 'secret' ? (
           <InputControl
-            draft={secret?.draft ?? ''}
+            draft={row.secret.draft}
             secret
             invalid={false}
-            placeholder={
-              secret?.configured ? t('pluginSettingsSecretPlaceholder') : undefined
-            }
+            placeholder={row.secret.configured ? t('pluginSettingsSecretPlaceholder') : undefined}
             ariaLabel={label}
             onChange={onSecretChange}
           />
+        ) : field.type === 'switch' ? (
+          <SwitchControl draft={row.draft.draft === true} onChange={onSwitchChange} />
+        ) : field.type === 'select' ? (
+          <Select
+            value={String(row.draft.draft)}
+            ariaLabel={label}
+            options={(field.options ?? []).map((option) => ({
+              value: option.value,
+              label:
+                typeof option.labelKey === 'string'
+                  ? t(option.labelKey as TranslationKey)
+                  : (option.label ?? option.value),
+            }))}
+            onChange={onSelectChange}
+          />
         ) : (
           <InputControl
-            draft={String(draft.draft)}
+            draft={String(row.draft.draft)}
             secret={false}
-            invalid={draft.invalid}
+            invalid={row.draft.invalid}
             ariaLabel={label}
             onChange={onTextChange}
           />
         )}
       </div>
-      {problem ? (
+      {row.kind === 'draft' && row.draft.problem ? (
         <div className={styles.problem} role="alert">
-          {t(problem.key, problem.params)}
+          {t(row.draft.problem.key, row.draft.problem.params)}
         </div>
       ) : null}
     </div>

@@ -11,7 +11,7 @@ import {
 } from '../dsc-plugin-engine/index.js'
 import { Button } from '../base/Button.js'
 import { SettingsFieldRow, settingFieldLabel } from './settings/fields.js'
-import { SettingsFormModel, type SettingsFormSnapshot } from './settings/useSettingsForm.js'
+import { SettingsFormModel, settingsFieldRows, type SettingsFormSnapshot } from './settings/useSettingsForm.js'
 import type { SlotPageRef } from './pluginViewState.js'
 import { actionText, badgeText, titledText, type Translate } from './pluginPageText.js'
 import { useSlotPanels } from './useSlotPanels.js'
@@ -228,30 +228,26 @@ export const PluginPageBlocks = ({
           )
         }
         if (block.type === 'form') {
+          if (!formModel || !snapshot) {
+            return <div key={block.id} />
+          }
+          const activeForm = formModel
+          const rows = settingsFieldRows(block.fields, snapshot)
           return (
             <div key={block.id}>
-              {block.fields.map((field) => {
-                const draft = snapshot?.fields.find((item) => item.key === field.key)
-                const secret = snapshot?.secrets.find((item) => item.key === field.key) ?? null
-                if (!draft || !formModel) {
-                  return null
-                }
-                return (
-                  <SettingsFieldRow
-                    key={field.key}
-                    field={field}
-                    draft={draft}
-                    secret={secret}
-                    label={settingFieldLabel(field, t)}
-                    onSwitchChange={(value) => formModel.change(field.key, value, field)}
-                    onTextChange={(value) => formModel.change(field.key, value, field)}
-                    onSecretChange={(value) => formModel.changeSecret(field.key, value)}
-                    onSelectChange={(value) => formModel.change(field.key, value, field)}
-                    onReset={() => formModel.resetField(field)}
-                    onSecretReset={() => undefined}
-                  />
-                )
-              })}
+              {rows.map((row) => (
+                <SettingsFieldRow
+                  key={row.field.key}
+                  row={row}
+                  label={settingFieldLabel(row.field, t)}
+                  onSwitchChange={(value) => activeForm.change(row.field.key, value, row.field)}
+                  onTextChange={(value) => activeForm.change(row.field.key, value, row.field)}
+                  onSecretChange={(value) => activeForm.changeSecret(row.field.key, value)}
+                  onSelectChange={(value) => activeForm.change(row.field.key, value, row.field)}
+                  onReset={() => activeForm.resetField(row.field)}
+                  onSecretReset={() => undefined}
+                />
+              ))}
             </div>
           )
         }
