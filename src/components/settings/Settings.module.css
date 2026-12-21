@@ -43,15 +43,6 @@
   padding: 0 24px;
 }
 
-/*
- * 侧栏收起时让开左上角的悬浮按钮组，算法与插件页面板一致：
- * 悬浮组右边界 = --ds-collapsed-float-right(140px, 公式见 design-tokens.css)，
- * 本页页头自带 24px 左内距，故让位 140 + 3 - 24 = 119px，标题落在 143px。
- */
-.pageHeaderCollapsed {
-  margin-left: calc(var(--ds-collapsed-float-right) + 3px - 24px);
-}
-
 .pageTitle {
   margin: 0;
   font-size: 18px;

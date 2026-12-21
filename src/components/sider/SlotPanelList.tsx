@@ -43,14 +43,14 @@ export const SlotPanelList = ({ wide }: { wide: boolean }) => {
   ]
   if (!wide) {
     return (
-      <div className={styles.panelNavCollapsed}>
+      <nav className={styles.railNav} aria-label={t('panelNavLabel')}>
         {rows.map((row) => {
           const selected = isPanelActive(active, row.id)
           return (
             <IconButton
               key={row.key}
+              className={styles.railItem}
               size="m"
-              tone="primary"
               icon={<SlotIcon iconKey={row.iconKey} />}
               tooltip={row.title}
               aria-current={selected ? 'page' : undefined}
@@ -58,7 +58,7 @@ export const SlotPanelList = ({ wide }: { wide: boolean }) => {
             />
           )
         })}
-      </div>
+      </nav>
     )
   }
   return (

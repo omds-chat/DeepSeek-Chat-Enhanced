@@ -312,14 +312,6 @@
   color: var(--dsw-alias-label-primary);
 }
 
-/* 收起态: 导航行逐面板一个图标, 纵向排在左上角按钮组旁边 */
-.panelNavCollapsed {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
 /* 底部两个入口叠放，只靠按钮自身的内边距分隔 */
 .bottom {
   display: flex;
@@ -380,28 +372,105 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.collapsed {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 20;
+/*
+ * 折叠态集成窄导航轨: 桌面 >=768px 且折叠时在 .frame 中作为真实 flex 子项占宽并撑满高度。
+ * 宽度取 --ds-collapsed-rail-width(60px = 40px 图标钮 + 两侧各 10px 轨内距);
+ * 主区只吃剩余宽度, 页面不再按折叠态手写让位, 轨道也不会盖住页头或内容。
+ * 顶部与底部固定, 中段面板图标区独立纵向滚动, 矮视口只压缩中段。
+ */
+.rail {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 12px 0 0 16px;
+  flex-direction: column;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: var(--ds-collapsed-rail-width);
+  height: 100%;
+  padding: 8px 0 6px;
+  border-right: 1px solid var(--dsw-alias-border-l1);
+  background-color: var(--dsw-specific-sidebar-fill);
 }
 
-.collapsedGroup {
+.railTop,
+.railBottom {
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.railTop {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.railBottom {
+  padding-top: 6px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+/*
+ * 中段: 宿主插件面板与全部 nav.panel 逐项一个图标, 纵向排列并可独立滚动。
+ * 两侧预留滚动条槽位, 出现滚动条时图标仍保持水平居中; 40px 按钮居中在 60px 轨内,
+ * 上下留内距, 焦点环另画在盒内(-2px), 不会被滚动容器裁掉。
+ */
+.railNav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   align-items: center;
   gap: 4px;
-  min-height: 40px;
-  padding: 0 2px;
   box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  padding: 8px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+}
+
+/*
+ * 轨内图标按钮: 40px 方形命中区, 圆角与展开侧栏的行一致。
+ * 未选中用次级文字色(浅色对轨底 5.55:1, 深色 11.43:1);
+ * 当前项用主文字色压在现有激活底上(浅色 16.04:1, 深色 11.57:1), 并加左侧竖条,
+ * 当前态不只靠颜色; 竖条取 currentColor, 与图标同对比度。
+ */
+button.railItem {
+  position: relative;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
   border-radius: var(--ds-radius-md);
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-3);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+  color: var(--dsw-alias-label-secondary);
+}
+
+button.railItem:focus-visible {
+  outline-offset: -2px;
+}
+
+button.railItem[aria-current='page'] {
+  background-color: var(--dsw-specific-sidebar-nav-item-active-accent);
+  color: var(--dsw-alias-label-primary);
+}
+
+button.railItem[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 3px;
+  height: 18px;
+  border-radius: 999px;
+  background-color: currentColor;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  button.railItem[aria-current='page']:hover {
+    background-color: var(--dsw-specific-sidebar-nav-item-active-accent);
+  }
 }
 
 .drawer {

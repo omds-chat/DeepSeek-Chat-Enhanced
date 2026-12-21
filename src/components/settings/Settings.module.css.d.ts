@@ -3,7 +3,6 @@ declare const styles: {
   readonly "dialogMain": string;
   readonly "page": string;
   readonly "pageHeader": string;
-  readonly "pageHeaderCollapsed": string;
   readonly "pageTitle": string;
   readonly "pageBody": string;
   readonly "navigation": string;

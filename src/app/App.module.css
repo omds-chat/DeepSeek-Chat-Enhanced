@@ -6,6 +6,7 @@
   background-color: var(--dsw-alias-bg-base);
 }
 
+/* 展开侧栏与桌面折叠窄轨都是 .frame 的 flex 子项, 主区只吃剩余宽度, 页面无需按折叠态留边 */
 .main {
   position: relative;
   display: flex;

@@ -19,8 +19,11 @@ export const SessionView = ({
 }: {
   session: Session
   streaming: boolean
-  siderCollapsed: boolean
+  /** 兼容保留: 折叠窄轨已参与布局流, 页面不再按折叠态做让位。 */
+  siderCollapsed?: boolean
 }) => {
+  // 仅为兼容既有调用保留, 不参与任何样式或布局
+  void siderCollapsed
   const t = useTranslate()
   const isMobile = useIsMobile()
   const title = session.title || t('untitledChat')
@@ -37,15 +40,13 @@ export const SessionView = ({
       ) : (
         <div className={clsx(styles.header, !hasTabs && styles.headerCompact)}>
           <div className={styles.titleRow}>
-            <div className={clsx(styles.title, siderCollapsed && styles.withCollapsedSider)}>
-              {title}
-            </div>
+            <div className={styles.title}>{title}</div>
             {/* 右栏开关: 没有插件登记右栏内容时自己退出, 页头与既有外观一致 */}
             <SessionPanelToggle />
           </div>
-          {/* 页签落在标题行下方, 左对齐; 收起侧栏时与标题同一让位 */}
+          {/* 页签落在标题行下方, 左对齐 */}
           {hasTabs ? (
-            <div className={clsx(styles.tabsRow, siderCollapsed && styles.withCollapsedSider)}>
+            <div className={styles.tabsRow}>
               <ConversationTabs />
             </div>
           ) : null}

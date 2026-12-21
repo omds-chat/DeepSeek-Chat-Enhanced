@@ -1,15 +1,6 @@
 /* 插件会话视图: 复用设置表面的样式 token, 只补页面区块自身的少量布局 */
 
 /*
- * 侧边栏收起时让开左上角的悬浮按钮组。
- * 悬浮组右边界 = --ds-collapsed-float-right(140px, 公式见 design-tokens.css)；
- * 本页自带 24px 左内距, 故让位 140 + 3 - 24 = 119px: 24 + 119 = 143px，与会话页标题文字同一起点，且离开悬浮组 3px。
- */
-.headerCollapsed {
-  margin-left: calc(var(--ds-collapsed-float-right) + 3px - 24px);
-}
-
-/*
  * 返回入口沿用插件详情页的面包屑: 12.5/18、三级文字色、右向箭头翻转作返回向。
  * 与 settings/PluginSettings.module.css 的 .crumb 同刻度, 改一处必须同时改另一处。
  */

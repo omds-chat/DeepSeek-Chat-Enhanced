@@ -20,13 +20,15 @@ declare const styles: {
   readonly "panelRowActive": string;
   readonly "panelRowIcon": string;
   readonly "panelRowTitle": string;
-  readonly "panelNavCollapsed": string;
   readonly "bottom": string;
   readonly "settings": string;
   readonly "settingsIcon": string;
   readonly "settingsLabel": string;
-  readonly "collapsed": string;
-  readonly "collapsedGroup": string;
+  readonly "rail": string;
+  readonly "railTop": string;
+  readonly "railBottom": string;
+  readonly "railNav": string;
+  readonly "railItem": string;
   readonly "drawer": string;
   readonly "drawerMask": string;
   readonly "mobile": string;

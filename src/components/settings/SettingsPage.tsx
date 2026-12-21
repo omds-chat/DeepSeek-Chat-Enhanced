@@ -84,7 +84,14 @@ const CONFIRM_MS = 3000
  * 桌面为左侧导航轨加自身滚动的内容区，窄屏导航改横向条；
  * 关闭即回到会话（selectPanel(null)），不铺遮罩、不做居中面板。
  */
-export const SettingsPage = ({ siderCollapsed }: { siderCollapsed: boolean }) => {
+export const SettingsPage = ({
+  siderCollapsed,
+}: {
+  /** 兼容保留: 折叠窄轨已参与布局流, 页面不再按折叠态做让位。 */
+  siderCollapsed?: boolean
+}) => {
+  // 仅为兼容既有调用保留, 不参与任何样式或布局
+  void siderCollapsed
   const t = useTranslate()
   const isMobile = useIsMobile()
   // 分组存在 store 里: 打开设置的调用方(侧边栏、401 提示)指定落到哪一组
@@ -114,8 +121,7 @@ export const SettingsPage = ({ siderCollapsed }: { siderCollapsed: boolean }) =>
   return (
     <div className={styles.page}>
       {isMobile ? <MobileHeader /> : null}
-      {/* 侧栏收起后左上角是悬浮按钮组，页头让开它，标题才不被压住 */}
-      <div className={clsx(styles.pageHeader, siderCollapsed && styles.pageHeaderCollapsed)}>
+      <div className={styles.pageHeader}>
         <h1 className={styles.pageTitle}>{t('settings')}</h1>
         <IconButton
           tone="primary"
