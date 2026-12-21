@@ -77,6 +77,30 @@ export const en = {
   replyRateLimited: 'Too many requests. Please try again later.',
   completionServerBusyToast: 'Server busy, please try again later.',
   replyRefused: "Sorry, that's beyond my current scope. Let's talk about something else.",
+  replyProviderUnavailable:
+    'The selected provider endpoint is unavailable. Choose another endpoint in settings.',
+  replyProviderCredentialMissing:
+    'No API Key is configured for this provider endpoint. Add one in the plugin settings.',
+  replyProviderCredentialStale:
+    'This provider endpoint address has changed. Re-enter the API Key in the plugin settings.',
+  replyProviderCredentialRejected:
+    'The provider endpoint rejected this API Key. Check the credentials in the plugin settings.',
+  replyProviderCapabilityUnimplemented:
+    'This provider endpoint does not support text generation in this version.',
+  replyProviderUnreachable:
+    'The selected provider endpoint could not be reached. Check the network or endpoint address and try again.',
+  replyProviderProtocolError: 'The selected provider endpoint returned an unreadable response.',
+  replyProviderInsufficientBalance:
+    'The provider endpoint account has insufficient balance. Check the quota in the plugin settings.',
+  replyProviderRateLimited: 'The provider endpoint is rate limiting requests. Try again later.',
+  replyProviderServerBusy: 'The provider endpoint is temporarily busy. Try again later.',
+  replyProviderRequestFailed:
+    'The provider endpoint request failed. Try again later or regenerate the reply.',
+  replyProviderAttachmentUnsupported:
+    'The selected provider endpoint does not support attachments. Remove them or switch back to built-in DeepSeek.',
+  replyProviderSearchUnsupported:
+    'The selected provider endpoint does not support smart search. Turn off smart search and try again, or switch back to built-in DeepSeek.',
+  replyProviderRefused: 'The provider endpoint stopped this reply due to content filtering.',
   messageThinkDuration: 'Thought for {count} second',
   messageThinkDurationPlural: 'Thought for {count} seconds',
   messageThinkStopped: 'Stopped',

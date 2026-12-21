@@ -14,7 +14,7 @@ import {
   uploadAttachment,
   useUploads,
 } from '../attachments.js'
-import { useSettings } from '../settings.js'
+import { resolveChatProviderRoute, useSettings } from '../settings.js'
 import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
 import * as db from './db.js'
 import {
@@ -25,6 +25,17 @@ import {
   prepareDraftMessage,
 } from './drafts.js'
 import { createLatestReminder } from './latestReminder.js'
+import {
+  applyProviderChatEvent,
+  checkMainChatProviderSource,
+  classifyProviderChatError,
+  createProviderChatStreamState,
+  normalizeProviderChatStream,
+  settleProviderChatReply,
+  toProviderChatLocalTitle,
+  toProviderChatPayload,
+} from './providerChat.js'
+import { loadProviderEngine, type MainChatProviderEngine } from './providerRuntime.js'
 import {
   applyEvent,
   canContinueReply,
@@ -37,6 +48,7 @@ import {
   type AssistantMessage,
   type FileAttachment,
   type Message,
+  type ProviderReplyErrorCode,
   type Session,
   type SessionSummary,
   type UserMessage,
@@ -57,6 +69,10 @@ const FILE_RETRY_BASE_DELAY = 1000
 
 /** 允许自动补标题的请求；手动重命名后取消本轮标题写入，包含主动清空标题的情况。 */
 const titleRequests = new Set<AbortController>()
+
+/** 内置直连的模型枚举；续写旧回复时才使用，供应端点模型不进入旧 CreateMessageRequest。 */
+const legacyReplyModel = (model: string | null): ChatModel =>
+  model === 'deepseek-flash' || model === 'deepseek-v4-pro' ? model : MODEL
 
 type ChatState = {
   ready: boolean
@@ -252,9 +268,31 @@ export const bindChatPersistence = () => {
   }
 }
 
-/** 按当前开关创建回复：深度思考对应 thinking，智能搜索控制 deepseek_web_search。 */
+/**
+ * 按当前设置创建回复：显式允许的供应端点记录来源快照并禁用续写；
+ * 其余情况完全沿用内置直连的模型、深度思考与智能搜索快照。
+ */
 const createReply = (): AssistantMessage => {
-  const { thinking, search } = useSettings.getState()
+  const settings = useSettings.getState()
+  const route = resolveChatProviderRoute(settings.chatProvider)
+  if (route !== null) {
+    return {
+      id: createId(),
+      role: 'assistant',
+      createdAt: Date.now(),
+      model: route.model,
+      prefix: false,
+      status: 'pending',
+      blocks: [],
+      provider: {
+        sourceId: route.sourceId,
+        label: route.sourceId,
+        format: 'openai-chat',
+        model: route.model,
+      },
+    }
+  }
+  const { thinking, search } = settings
   return {
     id: createId(),
     role: 'assistant',
@@ -706,6 +744,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
     question?.role !== 'user' ||
     previous?.role !== 'assistant' ||
     previous.id !== messageId ||
+    previous.provider !== undefined ||
     !canContinueReply(previous)
   ) {
     return
@@ -714,7 +753,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
   const reply: AssistantMessage = {
     ...previous,
     // 未记录请求配置的回复，续写时使用默认模型和当前开关。
-    model: previous.model ?? MODEL,
+    model: legacyReplyModel(previous.model),
     thinking: previous.thinking ?? thinking,
     search: previous.search ?? search,
     status: 'pending',
@@ -975,6 +1014,190 @@ const waitForRetry = (attempt: number, signal: AbortSignal) =>
     signal.addEventListener('abort', onAbort, { once: true })
   })
 
+/** 把一次等待与停止信号赛跑；不依赖底层实现是否响应 signal，停止时立即结束等待。 */
+const raceWithAbort = <T>(task: Promise<T>, signal: AbortSignal): Promise<T> => {
+  if (signal.aborted) {
+    return Promise.reject(getAbortReason(signal))
+  }
+  let onAbort: (() => void) | undefined
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(getAbortReason(signal))
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  return Promise.race([task, aborted]).finally(() => {
+    if (onAbort !== undefined) {
+      signal.removeEventListener('abort', onAbort)
+    }
+  })
+}
+
+/** 供应端点错误只保存归类、状态与端点 id；不保存可能含凭证或上游原文的 detail。 */
+const toProviderReplyError = (
+  sourceId: string,
+  error: unknown
+): NonNullable<AssistantMessage['error']> => {
+  const classified = classifyProviderChatError(error)
+  return {
+    kind: 'provider',
+    message: '',
+    code: classified.kind,
+    sourceId,
+    ...(classified.status === undefined ? {} : { status: classified.status }),
+    retryable: classified.retryable,
+  }
+}
+
+/**
+ * 供应端点回复：只走显式选择的已登记 openai-chat 端点。
+ * 不调用内置 DeepSeek 的附件上传、标题、搜索或续写请求；增量按动画帧刷新，结束状态由调用方统一落盘。
+ */
+const runProviderReply = async (
+  sessionId: string,
+  initial: AssistantMessage,
+  request: Request,
+  controller: AbortController,
+  publish: (reply: AssistantMessage) => void
+): Promise<AssistantMessage> => {
+  const snapshot = initial.provider
+  if (snapshot === undefined) {
+    return initial
+  }
+  const signal = controller.signal
+  let reply = initial
+  const settleFailure = (code: ProviderReplyErrorCode): AssistantMessage =>
+    settleProviderChatReply(reply, 'error', Date.now(), {
+      kind: 'provider',
+      message: '',
+      code,
+      sourceId: snapshot.sourceId,
+      retryable: false,
+    })
+  try {
+    throwIfAborted(signal)
+    // 本轮或进入上下文的历史带附件时明确拒绝；不能落到 DeepSeek Files API，也不能悄悄丢弃。
+    const contextUsers = [
+      request.question,
+      ...getContextRounds(request.history).map(([user]) => user),
+    ]
+    if (contextUsers.some((user) => user.files.length > 0)) {
+      return settleFailure('attachment-unsupported')
+    }
+    if (useSettings.getState().search) {
+      return settleFailure('search-unsupported')
+    }
+    let engine: MainChatProviderEngine | null
+    try {
+      engine = await loadProviderEngine()
+    } catch {
+      engine = null
+    }
+    if (engine === null) {
+      return settleFailure('source-unavailable')
+    }
+    try {
+      await raceWithAbort(engine.providersReady(), signal)
+    } catch (error) {
+      if (signal.aborted) {
+        throw error
+      }
+      return settleFailure('source-unavailable')
+    }
+    if (signal.aborted) {
+      return settleProviderChatReply(reply, 'stopped', Date.now())
+    }
+    const source = engine.sourceRegistry().sources.find((item) => item.id === snapshot.sourceId)
+    if (source === undefined || !checkMainChatProviderSource(source).supported) {
+      return settleFailure('source-unavailable')
+    }
+    reply = { ...reply, provider: { ...snapshot, label: source.label } }
+    const latestReminder = request.prefix
+      ? request.prefix.latestReminder
+      : createLatestReminder(useSettings.getState())
+    reply = { ...reply, latestReminder }
+    updateReply(sessionId, reply)
+    persist(sessionId)
+    const messages = toRequestMessages(
+      request.history,
+      request.question,
+      undefined,
+      false,
+      latestReminder
+    )
+    // 以同形载体收一次 chat:request 补丁，再由适配器只映射共享字段；不传 DeepSeek 专属参数。
+    const carrier = patchRequestForSend({
+      model: MODEL,
+      system: SYSTEM_PROMPT,
+      messages,
+      thinking: { type: 'disabled' },
+      safety_check: SAFETY_CHECK,
+      tools: [],
+    })
+    const payload = toProviderChatPayload({
+      source,
+      request: carrier,
+      model: snapshot.model,
+    })
+    throwIfAborted(signal)
+    const result = await raceWithAbort(
+      engine.hostProviderText(snapshot.sourceId, payload, { signal }),
+      signal
+    )
+    if (signal.aborted) {
+      return settleProviderChatReply(reply, 'stopped', Date.now())
+    }
+    if (!checkMainChatProviderSource(result.source).supported) {
+      return settleFailure('source-unavailable')
+    }
+    reply = { ...reply, provider: { ...snapshot, label: result.source.label } }
+    const streamState = createProviderChatStreamState()
+    const iterator = normalizeProviderChatStream(result.events)
+    try {
+      for (;;) {
+        const step = await raceWithAbort(iterator.next(), signal)
+        if (step.done === true || signal.aborted) {
+          break
+        }
+        const event = step.value
+        if (event.type === 'title' && titleRequests.has(controller) && !get().importingHistory) {
+          updateSession(sessionId, (session) =>
+            session.title ? session : { ...session, title: event.title }
+          )
+          titleRequests.delete(controller)
+        }
+        reply = applyProviderChatEvent(reply, event, Date.now(), streamState)
+        publish(reply)
+      }
+    } finally {
+      if (signal.aborted) {
+        void iterator.return(undefined).catch(() => undefined)
+      }
+    }
+    if (signal.aborted) {
+      return settleProviderChatReply(reply, 'stopped', Date.now())
+    }
+    reply = settleProviderChatReply(reply, 'done', Date.now())
+    // 端点没有给出标题时，第一回合成功后用提问首行写本地标题；与在线标题共用一次性约束。
+    if (titleRequests.has(controller) && !get().importingHistory && !getSession(sessionId)?.title) {
+      const title = toProviderChatLocalTitle(request.question.content)
+      if (title !== null) {
+        updateSession(sessionId, (session) => (session.title ? session : { ...session, title }))
+        titleRequests.delete(controller)
+      }
+    }
+    return reply
+  } catch (error) {
+    if (signal.aborted) {
+      return settleProviderChatReply(reply, 'stopped', Date.now())
+    }
+    return settleProviderChatReply(
+      reply,
+      'error',
+      Date.now(),
+      toProviderReplyError(snapshot.sourceId, error)
+    )
+  }
+}
+
 /**
  * 请求并消费流：先补齐附件的 serverId，再发请求；流式增量按动画帧刷新内存，完成、失败或停止后落盘。
  * 补传失败时回复记为 upload 错误，可重试。
@@ -996,6 +1219,18 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   streamFlushes.set(sessionId, flush)
 
   try {
+    if (initial.provider !== undefined) {
+      const publish = (next: AssistantMessage) => {
+        reply = next
+        if (document.visibilityState === 'hidden') {
+          flush()
+        } else {
+          frame ||= requestAnimationFrame(flush)
+        }
+      }
+      reply = await runProviderReply(sessionId, reply, request, controller, publish)
+      return
+    }
     for (let attempt = 0; ; attempt += 1) {
       /** 附件补齐前出错属于上传失败，请求还没有发出 */
       let preparing = true
@@ -1021,7 +1256,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         const events = streamMessage(
           useSettings.getState().apiKey ?? '',
           patchRequestForSend({
-            model: initial.model ?? MODEL,
+            model: legacyReplyModel(initial.model),
             system: SYSTEM_PROMPT,
             messages,
             thinking: { type: initial.thinking ? 'enabled' : 'disabled' },

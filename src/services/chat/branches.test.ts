@@ -517,3 +517,34 @@ test('selectVersion 切换根消息候选时更新 rootMessageId 并按新根链
   assert.deepEqual(idsOf(getVisibleMessages(restored)), ['r1', 'a1'])
   assert.deepEqual(initial, snapshot)
 })
+
+test('normalizeSession 保留供应端点快照与任意模型字符串，旧记录没有快照仍按原样规范化', () => {
+  const provider = {
+    sourceId: 'gateway',
+    label: 'Gateway',
+    format: 'openai-chat' as const,
+    model: 'gpt-x',
+  }
+  const raw = sessionOf([
+    user('u1'),
+    assistant('a1', { model: 'gpt-x', prefix: false, provider }),
+    user('u2'),
+    assistant('a2', { model: 'deepseek-v4-pro' }),
+  ])
+  const snapshot = structuredClone(raw)
+  const normalized = normalizeSession(raw)
+  const providerReply = normalized.messages[1]
+  assert.ok(providerReply?.role === 'assistant')
+  assert.equal(providerReply.model, 'gpt-x')
+  assert.deepEqual(providerReply.provider, provider)
+  const legacyReply = normalized.messages[3]
+  assert.ok(legacyReply?.role === 'assistant')
+  assert.equal(legacyReply.model, 'deepseek-v4-pro')
+  assert.equal(Object.hasOwn(legacyReply, 'provider'), false)
+  assert.equal(normalized.rootMessageId, 'u1')
+  assert.deepEqual(raw, snapshot)
+
+  const alreadyNormalized = normalizeSession(normalized)
+  assert.strictEqual(alreadyNormalized, normalized)
+  assert.deepEqual(alreadyNormalized.messages[1], normalized.messages[1])
+})

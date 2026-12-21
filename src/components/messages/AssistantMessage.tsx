@@ -54,8 +54,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   const view = useReplyView(message, streaming)
   const panelEntry = useSearchPanel((state) => state.entry)
   const notice = streaming ? null : describeReply(message)
-  // 安全拒绝：已下发的思考与正文按协议丢弃，只显示模板答复。
-  const refused = message.stopReason === 'refusal'
+  // 内置直连的安全拒绝按协议丢弃正文；供应端点的 content_filter 只作提示并保留已到达正文。
+  const refused = message.stopReason === 'refusal' && message.provider === undefined
   const answer = refused ? null : view.answer
   const responseText = [answer?.text, notice?.presentation === 'response' ? notice.text : null]
     .filter(Boolean)

@@ -10,9 +10,33 @@ export type Locale = 'zh-CN' | 'en-US'
 /** 主题偏好；默认跟随系统 */
 export type ThemePreference = 'light' | 'dark' | 'system'
 
+/** 主聊天路由模式：内置 DeepSeek 直连（默认）或用户在设置中显式选择的已登记供应端点。 */
+export type ChatProviderMode = 'legacy' | 'provider'
+
+/** 主聊天供应端点实验设置；默认关闭，关闭实验开关或缺少必需字段时保留选择但不改道。 */
+export type ChatProviderSettings = {
+  mode: ChatProviderMode
+  /** 实验开关；只有本项为 true 且 mode、sourceId、model 齐全时才走供应端点 */
+  experimental: boolean
+  sourceId: string
+  model: string
+}
+
+export type ChatProviderRoute = {
+  readonly sourceId: string
+  readonly model: string
+}
+
+export const DEFAULT_CHAT_PROVIDER: ChatProviderSettings = {
+  mode: 'legacy',
+  experimental: false,
+  sourceId: '',
+  model: '',
+}
+
 /**
  * 本地设置，存 localStorage：API Key、语言、主题、位置、朗读音色、
- * 深度思考与智能搜索开关、供应端点的局域网 http 开关、侧边栏收起状态
+ * 深度思考与智能搜索开关、供应端点的局域网 http 开关、主聊天供应端点设置、侧边栏收起状态
  */
 type Settings = {
   apiKey: string | null
@@ -24,6 +48,8 @@ type Settings = {
   search: boolean
   /** 允许 http 的局域网地址作为供应端点；默认关闭，只影响供应端点校验 */
   allowLanHttp: boolean
+  /** 主聊天供应端点设置；默认内置 DeepSeek 直连，实验开关关闭 */
+  chatProvider: ChatProviderSettings
   siderCollapsed: boolean
 }
 
@@ -36,6 +62,7 @@ const KEYS = {
   thinking: `${APP_NAME}:thinking`,
   search: `${APP_NAME}:search`,
   allowLanHttp: `${APP_NAME}:allow-lan-http`,
+  chatProvider: `${APP_NAME}:chat-provider`,
   siderCollapsed: `${APP_NAME}:sider-collapsed`,
 } as const
 
@@ -102,6 +129,46 @@ const initialThemePreference = (): ThemePreference => {
 /** 未保存过时使用服务端默认音色 stella（海星） */
 const initialTtsVoice = (): TtsVoice => (read(KEYS.ttsVoice) === 'tide' ? 'tide' : 'stella')
 
+/** 将持久化或调用方给出的任意值收敛为完整设置；无法识别时回到默认内置直连。 */
+export const normalizeChatProviderSettings = (value: unknown): ChatProviderSettings => {
+  if (typeof value !== 'object' || value === null) {
+    return { ...DEFAULT_CHAT_PROVIDER }
+  }
+  const raw = value as Record<string, unknown>
+  return {
+    mode: raw.mode === 'provider' ? 'provider' : 'legacy',
+    experimental: raw.experimental === true,
+    sourceId: typeof raw.sourceId === 'string' ? raw.sourceId.trim() : '',
+    model: typeof raw.model === 'string' ? raw.model.trim() : '',
+  }
+}
+
+const chatProviderFromStorage = (): ChatProviderSettings => {
+  try {
+    const saved = read(KEYS.chatProvider)
+    return saved === null
+      ? { ...DEFAULT_CHAT_PROVIDER }
+      : normalizeChatProviderSettings(JSON.parse(saved))
+  } catch {
+    return { ...DEFAULT_CHAT_PROVIDER }
+  }
+}
+
+/** 路由判定的唯一入口：仅显式开启实验开关、选择供应端点并填写非空模型时改道。 */
+export const resolveChatProviderRoute = (
+  settings: ChatProviderSettings
+): ChatProviderRoute | null => {
+  if (!settings.experimental || settings.mode !== 'provider') {
+    return null
+  }
+  const sourceId = settings.sourceId.trim()
+  const model = settings.model.trim()
+  if (sourceId === '' || model === '') {
+    return null
+  }
+  return { sourceId, model }
+}
+
 export const useSettings = create<Settings>(() => ({
   apiKey: read(KEYS.apiKey),
   locale: initialLocale(),
@@ -111,6 +178,7 @@ export const useSettings = create<Settings>(() => ({
   thinking: read(KEYS.thinking) === 'true',
   search: read(KEYS.search) === 'true',
   allowLanHttp: read(KEYS.allowLanHttp) === 'true',
+  chatProvider: chatProviderFromStorage(),
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
 }))
 
@@ -161,6 +229,18 @@ export const setAllowLanHttp = (allowLanHttp: boolean): boolean => {
   useSettings.setState({ allowLanHttp })
   return persisted
 }
+
+/** 保存主聊天供应端点设置；存储失败时仍更新内存并返回 false，沿用现有写失败口径。 */
+export const setChatProvider = (value: ChatProviderSettings): boolean => {
+  const chatProvider = normalizeChatProviderSettings(value)
+  const persisted = write(KEYS.chatProvider, JSON.stringify(chatProvider))
+  useSettings.setState({ chatProvider })
+  return persisted
+}
+
+/** 只切换实验开关：保留已选择的端点与模型，关闭时路由回到内置 DeepSeek 直连。 */
+export const setChatProviderExperimental = (experimental: boolean): boolean =>
+  setChatProvider({ ...useSettings.getState().chatProvider, experimental })
 
 /**
  * 供应端点的 http 放行策略：只有供应端点校验取这一份，

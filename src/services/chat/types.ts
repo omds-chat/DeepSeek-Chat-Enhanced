@@ -1,13 +1,13 @@
 import type { TranslationMessage } from '../../i18n/index.js'
 import type { ApiErrorKind } from '../api/client.js'
 import type {
-  ChatModel,
   MessageUsage,
   ServerToolBlock,
   StopDetails,
   StopReason,
   TextCitation,
 } from '../api/types.js'
+import type { ProviderChatErrorKind } from './providerChat.js'
 
 /**
  * 消息附件。id 是本地标识（IndexedDB files 表的主键，原件按它存储，所有引用同一 id 的消息共用一份），
@@ -73,12 +73,26 @@ export type ReplyBlock = ThinkingPart | TextPart | ServerToolBlock
  */
 export type ReplyStatus = 'pending' | 'streaming' | 'done' | 'stopped' | 'error'
 
+/** 主聊天供应端点回复的来源快照；旧记录缺少该字段时按内置 DeepSeek 直连解释。 */
+export type ProviderChatSnapshot = {
+  sourceId: string
+  label: string
+  format: 'openai-chat'
+  model: string
+}
+
+/** 供应端点错误归类；前两类是本地请求前置拒绝，其余来自 classifyProviderChatError。 */
+export type ProviderReplyErrorCode =
+  | ProviderChatErrorKind
+  | 'attachment-unsupported'
+  | 'search-unsupported'
+
 export type AssistantMessage = MessageBranch & {
   id: string
   role: 'assistant'
   createdAt: number
-  /** 未记录模型时为 null，续写使用当前默认模型。 */
-  model: ChatModel | null
+  /** 内置模型枚举或供应端点模型 id；未记录模型时为 null，续写使用当前默认模型。 */
+  model: string | null
   /** 请求时是否开启深度思考 */
   thinking?: boolean
   /** 请求时是否声明 deepseek_web_search；关闭时仍声明 deepseek_read_url */
@@ -87,6 +101,8 @@ export type AssistantMessage = MessageBranch & {
   latestReminder?: string
   /** 是否允许作为续写前缀；仍需满足回复状态与内容限制。 */
   prefix: boolean
+  /** 仅供应端点回复保存的来源快照；内置直连回复没有该字段。 */
+  provider?: ProviderChatSnapshot
   status: ReplyStatus
   /** 可识别的内容块按接收顺序排列；续写产生的块追加在已有块之后 */
   blocks: ReplyBlock[]
@@ -95,13 +111,17 @@ export type AssistantMessage = MessageBranch & {
   /** 最近一次请求的用量，续写后更新 */
   usage?: MessageUsage
   error?: {
-    /** upload：发送前补传附件失败，请求没有发出 */
-    kind: ApiErrorKind | 'upload'
+    /** upload：发送前补传附件失败；provider：供应端点请求或本地前置校验失败 */
+    kind: ApiErrorKind | 'upload' | 'provider'
     message: string
     status?: number
     localMessage?: TranslationMessage
-    /** 仅 upload：重新上传是否可能成功（网络、限流、服务端繁忙）；过大、格式不支持为 false */
+    /** upload：重新上传是否可能成功；provider：按归类是否可重试 */
     retryable?: boolean
+    /** 仅 provider：错误归类；不保存上游 detail 原文 */
+    code?: ProviderReplyErrorCode
+    /** 仅 provider：请求时选择的端点 id，不包含凭证 */
+    sourceId?: string
   }
 }
 
