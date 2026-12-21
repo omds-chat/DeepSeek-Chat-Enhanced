@@ -14,7 +14,12 @@ import { IconButton } from '../base/IconButton.js'
 import { Button } from '../base/Button.js'
 import { Markdown } from '../markdown/Markdown.js'
 import { SiteThumbnails } from '../search/SiteLogo.js'
-import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
+import {
+  isSearchPanelOpen,
+  SEARCH_PANEL_ID,
+  toggleSearchPanel,
+  useSearchPanel,
+} from '../search/searchPanelState.js'
 import { ReadAloudButton } from './ReadAloudButton.js'
 import { CopyButton } from './CopyButton.js'
 import { ReplyArea } from './ReplyArea.js'
@@ -63,6 +68,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   const copyText = responseText || notice?.text
   const waiting = streaming && view.steps.length === 0 && !view.answer && !message.thinking
   const summaryEntry = `${message.id}-summary`
+  const summaryOpen = isSearchPanelOpen(panelEntry, summaryEntry)
   // 插件登记的消息操作行按钮与右键菜单项; 载荷的 itemKey 带消息 id
   const { entries } = useSlotRegistry()
   const pluginActionRows = messageActionRows(entries, t)
@@ -137,8 +143,11 @@ export const AssistantMessage = memo(function AssistantMessage({
         </div>
       ) : null}
       {!streaming && !refused && view.searchResults.length > 0 ? (
-        <div
-          className={clsx(styles.summary, panelEntry === summaryEntry && styles.summaryActive)}
+        <button
+          type="button"
+          className={clsx(styles.summary, summaryOpen && styles.summaryActive)}
+          aria-expanded={summaryOpen}
+          aria-controls={summaryOpen ? SEARCH_PANEL_ID : undefined}
           onClick={() => toggleSearchPanel(summaryEntry, view.searchResults)}
         >
           <SiteThumbnails sources={view.searchResults} />
@@ -148,7 +157,7 @@ export const AssistantMessage = memo(function AssistantMessage({
               { count: view.searchResults.length }
             )}
           </span>
-        </div>
+        </button>
       ) : null}
       {streaming ? null : (
         <div className={styles.bottom}>

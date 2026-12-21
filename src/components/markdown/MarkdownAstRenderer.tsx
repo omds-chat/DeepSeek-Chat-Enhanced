@@ -8,7 +8,7 @@ import type {
   Root,
   Table as TableNode,
 } from 'mdast'
-import { CitationLink } from '../search/CitationLink.js'
+import { CitationLink, CitationLinkContext } from '../search/CitationLink.js'
 import { CodeBlock } from './CodeBlock.js'
 import { ImageAsLink, Link } from './Link.js'
 import { InlineMath, MathBlock } from './MathFormula.js'
@@ -126,7 +126,9 @@ const MarkdownPhrasingContentItem = memo(function MarkdownPhrasingContentItem({
     case 'link':
       return (
         <Link node={node}>
-          <MarkdownPhrasingContent nodes={node.children} />
+          <CitationLinkContext.Provider value>
+            <MarkdownPhrasingContent nodes={node.children} />
+          </CitationLinkContext.Provider>
         </Link>
       )
     case 'strong':

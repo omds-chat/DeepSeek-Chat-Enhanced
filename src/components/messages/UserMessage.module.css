@@ -13,6 +13,11 @@
     padding-top: 34px;
   }
 
+  &:focus-within .actions {
+    opacity: 1;
+    transition: none;
+  }
+
   @media (hover: hover) {
     &:hover .actions {
       opacity: 1;
@@ -74,6 +79,11 @@
   transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
 
   &:focus-within {
+    opacity: 1;
+    transition: none;
+  }
+
+  @media (hover: none), (pointer: coarse), (any-pointer: coarse) {
     opacity: 1;
   }
 }

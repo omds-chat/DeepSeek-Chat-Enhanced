@@ -1,6 +1,6 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useId, useState, type ReactNode } from 'react'
 import {
   IconBrowseOutline16,
   IconBrowseWarningOutline16,
@@ -31,7 +31,12 @@ import {
 import { Tooltip } from '../base/Tooltip.js'
 import { Markdown } from '../markdown/Markdown.js'
 import { SiteThumbnails } from '../search/SiteLogo.js'
-import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
+import {
+  isSearchPanelOpen,
+  SEARCH_PANEL_ID,
+  toggleSearchPanel,
+  useSearchPanel,
+} from '../search/searchPanelState.js'
 import styles from './ReplyArea.module.css'
 import './thinking.markdown.css'
 
@@ -66,6 +71,7 @@ export const ReplyArea = memo(function ReplyArea({
 }) {
   useTranslate()
   const [open, setOpen] = useState(true)
+  const contentId = useId()
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
   if (view.steps.length === 0 && !(message.thinking && streaming)) {
@@ -78,16 +84,22 @@ export const ReplyArea = memo(function ReplyArea({
   return (
     <div className={styles.area}>
       {title ? (
-        <div className={styles.title} onClick={() => setOpen((value) => !value)}>
+        <button
+          type="button"
+          className={styles.title}
+          aria-expanded={open}
+          aria-controls={open ? contentId : undefined}
+          onClick={() => setOpen((value) => !value)}
+        >
           <span className={clsx(styles.titleIcon, stopped && styles.stoppedIcon)}>
             <IconThinkOutline16 />
           </span>
           <span className={clsx(styles.titleText, titleActive && styles.shimmer)}>{title}</span>
           {open ? <IconChevronDownOutline14 /> : <IconChevronRightOutline14 />}
-        </div>
+        </button>
       ) : null}
       {open || !title ? (
-        <div>
+        <div id={contentId}>
           {/* 容器仅作分组, 条目各自定位, 不设样式 */}
           {view.steps.map((step, index) => (
             <StepItem
@@ -201,6 +213,7 @@ const SearchRow = ({
   const count = step.results.length
   const clickable = !wip && count > 0
   const panelEntry = `${message.id}-search-${step.key}`
+  const expanded = isSearchPanelOpen(entry, panelEntry)
   const failed = step.status === 'failed'
   const interrupted = failed && !streaming && message.status === 'stopped'
 
@@ -244,20 +257,24 @@ const SearchRow = ({
     )
   }
   return (
-    <div
+    <button
+      type="button"
       className={clsx(
         styles.row,
         !isLast && styles.withLine,
         clickable && styles.clickable,
-        entry === panelEntry && styles.active
+        expanded && styles.active
       )}
+      disabled={!clickable}
+      aria-expanded={clickable ? expanded : undefined}
+      aria-controls={clickable && expanded ? SEARCH_PANEL_ID : undefined}
       onClick={clickable ? () => toggleSearchPanel(panelEntry, step.results) : undefined}
     >
       <span className={styles.rowIcon}>
         {failed ? <IconSearchWarningOutline16 /> : <IconSearchOutline16 />}
       </span>
       {body}
-    </div>
+    </button>
   )
 }
 
@@ -310,10 +327,12 @@ const OpenRow = ({
   isLast: boolean
 }) => {
   const t = useTranslate()
+  const entry = useSearchPanel((state) => state.entry)
   const allFailed = step.pages.every((page) => page.status === 'failed')
   const count = step.pages.length
   const intro = t(count === 1 ? 'toolOpenOneIntro' : 'toolOpensIntro', { count })
   const panelEntry = `open-${step.pages[0]?.id}`
+  const expanded = isSearchPanelOpen(entry, panelEntry)
   return (
     <ToolRow
       icon={allFailed ? <IconBrowseWarningOutline16 /> : <IconBrowseOutline16 />}
@@ -328,8 +347,11 @@ const OpenRow = ({
             <PageLink key={page.id} page={page} failedTip={t('toolOpenFailTooltip')} />
           ))}
           {count > 5 ? (
-            <span
-              className={styles.chip}
+            <button
+              type="button"
+              className={clsx(styles.chip, styles.chipButton)}
+              aria-expanded={expanded}
+              aria-controls={expanded ? SEARCH_PANEL_ID : undefined}
               onClick={() =>
                 toggleSearchPanel(
                   panelEntry,
@@ -338,7 +360,7 @@ const OpenRow = ({
               }
             >
               {t('toolOpenViewAll')}
-            </span>
+            </button>
           ) : null}
         </>
       )}

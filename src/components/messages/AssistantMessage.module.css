@@ -9,6 +9,7 @@
 
   &:focus-within .actions {
     opacity: 1;
+    transition: none;
   }
 
   @media (hover: hover) {
@@ -129,6 +130,10 @@
   gap: 10px;
   opacity: 0;
   transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
+
+  @media (hover: none), (pointer: coarse), (any-pointer: coarse) {
+    opacity: 1;
+  }
 }
 
 .alwaysShow {
@@ -142,6 +147,8 @@
 .summary {
   display: flex;
   align-items: center;
+  appearance: none;
+  box-sizing: border-box;
   width: fit-content;
   margin-top: var(--ds-chat-flow-gap-reply);
   padding: 4px 10px 4px 4px;
@@ -152,6 +159,7 @@
   font: var(--dsw-font-markdown-small);
   cursor: pointer;
   user-select: none;
+  text-align: left;
   transition: background-color 0.3s;
 
   > span:first-child {

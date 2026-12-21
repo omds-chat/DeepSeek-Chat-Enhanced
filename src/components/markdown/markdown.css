@@ -274,8 +274,10 @@
 .ds-markdown-cite {
   position: relative;
   top: -5px;
+  appearance: none;
   height: 14px;
   padding: 0 4px;
+  border: 0;
   min-width: 14px;
   font-variant: tabular-nums;
   /* 引证角标保留左下直角，其余三角取最小刻度 */
@@ -284,6 +286,7 @@
   box-sizing: border-box;
   user-select: none;
   white-space: nowrap;
+  text-decoration: none;
 
   background: var(--dsw-alias-markdown-placeholder);
   font: 500 9px/14px var(--ds-font-family-code);
@@ -305,6 +308,10 @@
   .ds-markdown-cite:hover {
     background: var(--dsw-alias-markdown-citation);
   }
+}
+
+.ds-markdown-cite:focus-visible {
+  background: var(--dsw-alias-markdown-citation);
 }
 
 .ds-markdown .md-code-block {

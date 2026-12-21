@@ -76,32 +76,34 @@ const AttachmentItem = ({
 
   const preview = view.url ? <img src={view.url} alt={item.file.name} /> : null
   return (
-    <div
-      className={clsx(styles.attachment, failed && styles.attachmentFailed)}
-      title={error ?? item.file.name}
-    >
-      {/* 只有上传完成态才可打开或下载；上传中与失败时保持纯预览 */}
-      {status === 'done' && view.link ? (
-        <a {...view.link} aria-label={item.file.name}>
-          {preview}
-        </a>
-      ) : (
-        preview
-      )}
-      {status === 'uploading' ? <div className={styles.uploading} /> : null}
-      {failed && retry ? (
-        <Tooltip content={retryLabel}>
-          <button type="button" className={styles.failed} aria-label={retryLabel} onClick={retry}>
-            <IconRefreshOutline16 />
+    <div className={clsx(styles.attachmentItem, retry && styles.attachmentRetrying)}>
+      <div
+        className={clsx(styles.attachment, failed && styles.attachmentFailed)}
+        title={error ?? item.file.name}
+      >
+        {/* 只有上传完成态才可打开或下载；上传中与失败时保持纯预览 */}
+        {status === 'done' && view.link ? (
+          <a {...view.link} aria-label={item.file.name}>
+            {preview}
+          </a>
+        ) : (
+          preview
+        )}
+        {status === 'uploading' ? <div className={styles.uploading} /> : null}
+        {failed && retry ? (
+          <Tooltip content={retryLabel}>
+            <button type="button" className={styles.failed} aria-label={retryLabel} onClick={retry}>
+              <IconRefreshOutline16 />
+              {showReason ? <span className={styles.failedReason}>{error}</span> : null}
+            </button>
+          </Tooltip>
+        ) : null}
+        {failed && !retry ? (
+          <div className={clsx(styles.failed, styles.failedStatic)} aria-label={error}>
             {showReason ? <span className={styles.failedReason}>{error}</span> : null}
-          </button>
-        </Tooltip>
-      ) : null}
-      {failed && !retry ? (
-        <div className={clsx(styles.failed, styles.failedStatic)} aria-label={error}>
-          {showReason ? <span className={styles.failedReason}>{error}</span> : null}
-        </div>
-      ) : null}
+          </div>
+        ) : null}
+      </div>
       <button
         type="button"
         className={clsx(styles.remove, failed && !retry && styles.invalidRemove)}

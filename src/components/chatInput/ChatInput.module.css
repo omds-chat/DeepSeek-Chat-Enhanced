@@ -35,6 +35,18 @@
   cursor: default;
 }
 
+.attachmentItem {
+  position: relative;
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+}
+
+/* 可重试失败时在卡片右侧预留删除命中区，避免 44px 删除按钮盖住居中的重试按钮。 */
+.attachmentRetrying {
+  width: 108px;
+}
+
 .attachment {
   position: relative;
   flex-shrink: 0;
@@ -53,11 +65,6 @@
     object-fit: cover;
   }
 
-  @media (hover: hover) {
-    &:hover .remove {
-      opacity: 1;
-    }
-  }
 }
 
 .uploading {
@@ -134,30 +141,81 @@
 
 .remove {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: -9px;
+  right: -9px;
   z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: none;
-  border-radius: 50%;
+  border-radius: var(--ds-radius-md);
   color: var(--dsw-alias-label-primary-inverted);
-  background-color: var(--dsw-alias-button-contrast-fill);
-  filter: drop-shadow(0 0 0.5px rgba(0, 0, 0, 0.2));
+  background-color: transparent;
   cursor: pointer;
   opacity: 0;
   transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 13px;
+    right: 13px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background-color: var(--dsw-alias-button-contrast-fill);
+    filter: drop-shadow(0 0 0.5px rgba(0, 0, 0, 0.2));
+  }
+
+  > svg {
+    position: relative;
+  }
+}
+
+.attachmentRetrying .remove {
+  top: 0;
+  right: 0;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 6px 0 0 4px;
+
+  &::before {
+    top: 4px;
+    right: auto;
+    left: 2px;
+  }
+}
+
+.attachmentItem:focus-within .remove,
+.remove:focus-visible {
+  opacity: 1;
+  transition: none;
+}
+
+@media (hover: hover) {
+  .attachmentItem:hover .remove {
+    opacity: 1;
+  }
+}
+
+@media (hover: none), (pointer: coarse), (any-pointer: coarse) {
+  .remove {
+    opacity: 1;
+  }
 }
 
 /* 不可重试时删除按钮常显，提示需要先删除 */
 .invalidRemove {
   opacity: 1;
   color: var(--dsw-alias-label-primary-foreground);
-  background-color: var(--dsw-alias-state-error-primary);
+
+  &::before {
+    background-color: var(--dsw-alias-state-error-primary);
+  }
 }
 
 .textareaWrapper {
