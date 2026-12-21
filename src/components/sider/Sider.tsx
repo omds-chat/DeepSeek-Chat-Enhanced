@@ -1,9 +1,15 @@
 import clsx from 'clsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
-import { IconPanelLeftOutline16, IconSettingsOutline16, NewChatIcon } from '../base/icons.js'
+import {
+  IconPanelLeftOutline16,
+  IconSearchOutline16,
+  IconSettingsOutline16,
+  NewChatIcon,
+} from '../base/icons.js'
 import { setSiderCollapsed } from '../../services/settings.js'
 import { groupSessions } from '../../services/chat/sessionGroups.js'
+import { filterSessionsByTitle } from '../../services/chat/sessionSearch.js'
 import { newChat, removeSession, useChatStore } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
 import { Button } from '../base/Button.js'
@@ -21,7 +27,7 @@ const SCROLLBAR_FADE_DELAY = 500
 
 /**
  * 展开的侧边栏：名称与收起按钮、开启新对话、导航行区域(插件面板与各 nav.panel 登记项)、
- * 按时间分组的会话列表与底部设置。
+ * 会话标题搜索、按时间分组的会话列表与底部设置。
  * 导航行区域对应 dsh 的 sidebar.panellist: 在会话分组之上独立成区, 面板行点击即切换主区,
  * 不是开关语义; 没有插件登记 nav.panel 时区域里只有插件面板一行。
  * 移动端放在抽屉里，收起按钮关闭抽屉。
@@ -31,7 +37,14 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
   const sessions = useChatStore((state) => state.sessions)
   const activeId = useChatStore((state) => state.activeId)
   const [now, setNow] = useState(Date.now)
-  const groups = useMemo(() => groupSessions(sessions, now, t), [sessions, now, t])
+  const [query, setQuery] = useState('')
+  const untitledTitle = t('untitledChat')
+  const visibleSessions = useMemo(
+    () => filterSessionsByTitle(sessions, query, untitledTitle),
+    [sessions, query, untitledTitle]
+  )
+  const groups = useMemo(() => groupSessions(visibleSessions, now, t), [visibleSessions, now, t])
+  const searching = query.trim() !== ''
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
   const [deletePending, setDeletePending] = useState(false)
   const [pointerInside, setPointerInside] = useState(false)
@@ -114,19 +127,39 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
         <div className={styles.list}>
           {/* 导航行区域: 会话分组之上的独立面板导航, 面板行与会话条目分区不同形 */}
           <SlotPanelList wide />
-          {groups.map((group) => (
-            <div key={group.key} className={styles.section}>
-              <div className={styles.sectionHeader}>{group.label}</div>
-              {group.sessions.map((session) => (
-                <SessionItem
-                  key={session.id}
-                  session={session}
-                  active={session.id === activeId}
-                  onDelete={() => setDeleting(session)}
-                />
-              ))}
-            </div>
-          ))}
+          {/* 标题搜索只过滤会话列表, 不检索消息正文; 收起侧栏不放此入口 */}
+          <div className={styles.sessionSearch}>
+            <span className={styles.sessionSearchIcon} aria-hidden="true">
+              <IconSearchOutline16 />
+            </span>
+            <input
+              className={styles.sessionSearchInput}
+              type="search"
+              value={query}
+              placeholder={t('sessionSearchPlaceholder')}
+              aria-label={t('sessionSearchPlaceholder')}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </div>
+          {searching && groups.length === 0 ? (
+            <div className={styles.sessionSearchEmpty}>{t('sessionSearchNoMatch')}</div>
+          ) : (
+            groups.map((group) => (
+              <div key={group.key} className={styles.section}>
+                <div className={styles.sectionHeader}>{group.label}</div>
+                {group.sessions.map((session) => (
+                  <SessionItem
+                    key={session.id}
+                    session={session}
+                    active={session.id === activeId}
+                    onDelete={() => setDeleting(session)}
+                  />
+                ))}
+              </div>
+            ))
+          )}
         </div>
       </div>
       <div className={styles.bottom}>

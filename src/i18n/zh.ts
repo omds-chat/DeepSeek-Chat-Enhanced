@@ -26,6 +26,8 @@ export const zh = {
   sessionHistoryTimelineLabelYesterday: '昨天',
   sessionHistoryTimelineLabel7days: '7 天内',
   sessionHistoryTimelineLabel30days: '30 天内',
+  sessionSearchPlaceholder: '搜索对话标题',
+  sessionSearchNoMatch: '没有匹配的对话',
   copy: '复制',
   copied: '已复制',
   copyFailed: '复制失败，请长按或选中文本后复制',

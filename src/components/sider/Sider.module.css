@@ -172,9 +172,58 @@
   padding-top: 4px;
 }
 
-/* 面板导航之后的首个分组不是「新一组」, 只留半档分组间距 */
+/* 面板导航之后的搜索与分组都不是「新一组」, 只留半档分组间距 */
+.panelNav + .sessionSearch,
+.sessionSearch + .section,
 .panelNav + .section {
   margin-top: 8px;
+}
+
+/* 标题搜索贴在会话分组上方, 观感跟侧重命名框与市场搜索同一套输入口径 */
+.sessionSearch {
+  position: relative;
+  margin-top: 8px;
+}
+
+.sessionSearchIcon {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  display: flex;
+  width: 16px;
+  height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.sessionSearchInput {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 32px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--ds-radius-md);
+  background-color: var(--dsw-specific-input-major);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+
+  /* 聚焦不画蓝环、不改边框色, 只留光标; 输入类控件全局也不画环, 见 app/global.css */
+  &:focus,
+  &:focus-visible {
+    outline: none;
+    border-color: var(--dsw-alias-border-l2);
+  }
+}
+
+.sessionSearchEmpty {
+  padding: 16px 12px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  user-select: none;
 }
 
 .sectionHeader {
@@ -379,6 +428,16 @@
 
   .sectionHeader {
     padding: 4px 12px;
+    font-size: 14px;
+    line-height: 22px;
+  }
+
+  .sessionSearchInput {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .sessionSearchEmpty {
     font-size: 14px;
     line-height: 22px;
   }

@@ -29,6 +29,8 @@ export const en = {
   sessionHistoryTimelineLabelYesterday: 'Yesterday',
   sessionHistoryTimelineLabel7days: '7 Days',
   sessionHistoryTimelineLabel30days: '30 Days',
+  sessionSearchPlaceholder: 'Search chat titles',
+  sessionSearchNoMatch: 'No matching chats',
   copy: 'Copy',
   copied: 'Copied',
   copyFailed: 'Copy failed. Please long-press or select the text to copy.',

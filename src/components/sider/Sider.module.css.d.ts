@@ -11,6 +11,10 @@ declare const styles: {
   readonly "list": string;
   readonly "section": string;
   readonly "sectionHeader": string;
+  readonly "sessionSearch": string;
+  readonly "sessionSearchIcon": string;
+  readonly "sessionSearchInput": string;
+  readonly "sessionSearchEmpty": string;
   readonly "panelNav": string;
   readonly "panelRow": string;
   readonly "panelRowActive": string;
