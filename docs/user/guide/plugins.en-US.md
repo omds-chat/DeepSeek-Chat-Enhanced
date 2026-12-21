@@ -23,7 +23,7 @@ Plugins cannot directly change the page layout or add buttons; any visible notic
 ## Where to open the plugin panel
 
 - In the expanded sidebar, the "Plugins" entry is in the navigation area above the conversation list.
-- When the sidebar is collapsed, the entry is the plugin icon in the top-left button group, with the hover tooltip "Plugins".
+- On desktop, when the sidebar is collapsed, the entry remains as a plugin icon in the narrow navigation rail on the left; the bottom of the same rail also has a Settings entry. Hovering the icon or focusing it with the keyboard shows the tooltip "Plugins". On mobile, the collapsed sidebar still uses a drawer and no narrow rail appears.
 
 The plugin page replaces the conversation view in the main area. Click any conversation or click "New chat" to return to the conversation; clicking the "Plugins" entry again does not switch back. The plugin page has a header with a "Refresh" button and an "Add plugin" menu on the right, followed by two segmented tabs, "Installed" and "Plugin market", and the list below. There is no separate bottom install bar.
 

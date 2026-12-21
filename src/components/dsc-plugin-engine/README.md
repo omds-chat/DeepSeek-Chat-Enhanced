@@ -18,7 +18,9 @@ dsc-plugin-engine/
 ├── installConflicts.ts # 安装期冲突检出：正反两个方向，与启用期同口径，检出后按对方启用状态处置
 ├── sources.ts      # 供应端点注册表：声明合并（能力并集）、定义比对与能力矩阵
 ├── pluginSettings.ts # 插件设置表面：字段描述校验、注册表与值读写门面（secret 走凭证库）
-├── pluginSlots.ts   # 插件 UI 槽位：槽位枚举与白名单校验、按槽位分流的描述校验、登记表（含变更订阅）与动作、数据处理器
+├── pluginSlots.ts   # 插件 UI 槽位：槽位枚举与白名单校验、按槽位分流的描述校验、登记表（含变更订阅）与动作、数据、文档处理器
+├── pluginDocuments.ts # 通用文档编辑模型：受限 schema、JSON 值校验与路径错误
+├── slotDocumentChannel.ts #  document 区块的异步通道：load/save/importText/exportDocument 的校验与清理
 ├── credentials.ts  # 供应端点凭证存取（IndexedDB，键为端点 id + 基址，插件不可见）
 ├── providerRun.ts  # 按端点执行：选端点、读凭证、调 source:run、错误归类；宿主文本入口与状态码
 ├── db.ts           # 安装记录与待决定冲突组的持久化（IndexedDB，不可用时降级为内存）
@@ -397,11 +399,11 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | `slot` | 是 | 槽位名,必须在 `SLOT_NAMES` 枚举内且已写入清单 `slots` 白名单 |
 | `id` | 是 | `^[a-z][a-z0-9-]{0,63}$`,同一槽位内跨插件唯一(先登记者占位),与插件 id 共同构成页面入口的键 |
 | `titleKey` / `title` | 是 | 二选一:`titleKey` 必须是宿主 i18n 字典里的键,`title` 是插件直给的文案(1 到 40 字符);导航行、标签、设置入口、右栏段落标题与右栏标签页的名字都用它 |
-| `iconKey` | 否 | 图标键,由宿主图标查表解析(当前登记的键:`browse`、`data`、`globe`、`plugin`、`settings`),未命中时宿主用通用插件图标;校验只看形态(1 到 64 字符),不进 i18n 词表。导航行、收起态入口与 `nav.side` 的标签会画这个图标;`session.panel.section` 的段落只有标题,不画图标 |
+| `iconKey` | 否 | 图标键,由宿主图标查表解析(当前登记的键:`browse`、`data`、`globe`、`plugin`、`settings`),未命中时宿主用通用插件图标;校验只看形态(1 到 64 字符),不进 i18n 词表。导航行、桌面折叠窄轨入口与 `nav.side` 的标签会画这个图标;`session.panel.section` 的段落只有标题,不画图标 |
 | `order` | 否 | 同槽位内的排序键:升序,同值按登记顺序,未给按 0 |
 | `blocks` | 是 | 区块数组,1 到 64 个,按声明顺序渲染 |
 
-区块四种:
+区块五种:
 
 | 区块 | 字段 | 说明 |
 |:---:|:---:|:---:|
@@ -409,6 +411,7 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | `list` | `items`、`itemAction?` | 条目数组(至多 200 条),每条 `{ key, titleKey 或 title, description?, badgeKey 或 badge }`;条目键不得重复,`description` 是 1 到 200 字符的直给文案,标题与徽标复用设置字段标签的文案口径(`titleKey` / `title`、`badgeKey` / `badge` 各自二选一);`itemAction` 是可选的逐条动作 `{ key, labelKey 或 label }` |
 | `form` | `fields` | 复用 `settings:surface` 的五种字段描述与宿主控件,字段键在同一页面内不得重复(跨区块同键同样拒绝) |
 | `actions` | `items` | 按钮组(至多 8 个),每项 `{ key, labelKey 或 label }`,键不得重复 |
+| `document` | `labelKey` 或 `label`(可选) | 通用文档编辑入口;页面描述里只有轻量区块, schema、值与修订号走 `context.ui.onSlotDocument` 的独立异步通道, 不在 8 KB 页面描述内。见下方「页面 document 区块与文档编辑」 |
 
 规模上限:最多 64 个区块,描述序列化后不超过 8 KB,超限按 `too-many-blocks` / `descriptor-too-large` 拒绝。
 
@@ -422,7 +425,7 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | `message.actions` | `items` | 1 到 8 个条目,每条 `{ key, labelKey 或 label }` 与 actions 区块同形;键不得重复,回调时条目键作为 `actionId` |
 | `menu.item` | `target`、`labelKey` 或 `label`、`actionKey` | `target` 取 `message`/`session`,决定挂到消息右键还是会话行右键;`actionKey` 口径同工具条 |
 
-两个回调处理器,登记时要求清单申请能力 `ui:slot` 且把对应槽位写入 `slots` 白名单(槽位白名单取代旧版按挂载点声明的前置条件,缺任一项抛 `PluginCapabilityError` 或 `PluginSlotError`):
+两个同步回调处理器,登记时要求清单申请能力 `ui:slot` 且把对应槽位写入 `slots` 白名单(槽位白名单取代旧版按挂载点声明的前置条件,缺任一项抛 `PluginCapabilityError` 或 `PluginSlotError`);异步文档通道 `context.ui.onSlotDocument` 同受这两个条件与登记名额约束,见下方「页面 document 区块与文档编辑」:
 
 | 处理器 | 登记 | 回调时机 |
 |:---:|:---:|:---:|
@@ -432,15 +435,84 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 回调的约定:
 
 - 动作处理器同步返回 `{ refresh: true }` 时,宿主重新向插件索取页面模型;返回其他值或什么都不返回时页面保持原样。异步工作(如安装资产)由插件自行发起,完成后用 `context.ui.notify` 提示,页面数据等用户下次进入或下一次刷新指示再更新。
-- 两个处理器的回调由引擎发起,不占插件的限流名额;`ui:slot` 的限流按登记次数计,`registerSlot`、`onSlotAction`、`onSlotData` 每次各占一个名额,20 次 / 10 秒。
+- 处理器的回调由引擎发起,不占插件的限流名额;`ui:slot` 的限流按登记次数计,`registerSlot`、`onSlotAction`、`onSlotData`、`onSlotDocument` 每次各占一个名额,20 次 / 10 秒。
 - 数据处理器返回的模型按登记期同一份校验收敛:非法、抛错或 slot/id 与所请求页面不一致时回落到登记时的缺省模型,返回 null 表示沿用登记描述,原因写插件日志;未实现 `ui:slot-data` 的插件页面静态显示。
 - 页面表单的值只活在宿主侧的脏值生命周期里(改动即脏、字段级非法给出问题文案、可重置为默认),没有落盘动作;用户点击动作按钮时,宿主把当前草稿值随载荷交给插件。
 
-宿主 UI:页面型槽位不在插件面板里。主区面板收敛为单一命名空间 `activePanelId: null | 'plugins' | { slot, pluginId, id }`(null 是会话,与 dsh 的 `MainPanelId | null` 同构);选中会话一律回到 null,落点在会话库的 `selectSession` 与 `newChat`。侧边栏在会话分组之上有一条独立的导航行区域:静态的插件面板行在前,其后是全部 `nav.panel` 登记项(图标加标题,按 order 升序、同值按登记顺序);侧边栏底部没有插件开关按钮,面板不是开关语义,点击即切换到该面板,再次点击当前面板行不切回会话。会话视图顶部有标签栏:默认项「对话」在前,其余为 `conversation.tabs` 登记项;选中插件标签时主区整块换成该插件页面,标签切换不改会话上下文,再次点「对话」回到会话。系统设置的「插件」分组只在有 `settings.page` 登记项时出现,列出全部登记项(页面标题 + 插件名),点进去在同一分组内渲染该页面并有「返回插件列表」。会话视图右侧面板是另外两个页面型槽位的落点:右栏默认展开,页头右侧有一个开关(图标是左栏面板图标的水平镜像),收起后页头只留该开关、右栏不占宽。有 `session.panel.section` 登记时右栏有一个默认页,全部登记项按 order 逐段排下来,每段由宿主画标题、其下按区块顺序渲染;有 `nav.side` 登记时页头出现标签栏,标签多于一个才画标签栏(只有一个标签时直接显示该标签的标题),默认页的标签文案是「会话面板」。右栏换标签不改主区(不写 `activePanelId`)、不改会话上下文,与主区面板是两套状态;窄屏没有右栏的位置,两个右栏槽位在窄屏不渲染。页面顶部是回到会话的面包屑;侧边栏收起态逐面板保留一个图标入口(悬停提示面板标题),与 dsh 收起 rail 的逐面板图标一致。五个页面型槽位共用同一份区块渲染器(`PluginPageBlocks.tsx`):主区整页、设置里的插件页、右栏段落与右栏标签页只是外壳不同,控件、脏值生命周期与刷新语义完全一致;右栏段落与标签页各自持一份页面模型与表单草稿,互不影响。页面主体按区块顺序渲染,表单区块复用设置详情页的控件与样式 token;动作按钮触发引擎回调,返回刷新指示时立即重新索取模型。
+宿主 UI:页面型槽位不在插件面板里。主区面板收敛为单一命名空间 `activePanelId: null | 'plugins' | { slot, pluginId, id }`(null 是会话,与 dsh 的 `MainPanelId | null` 同构);选中会话一律回到 null,落点在会话库的 `selectSession` 与 `newChat`。侧边栏在会话分组之上有一条独立的导航行区域:静态的插件面板行在前,其后是全部 `nav.panel` 登记项(图标加标题,按 order 升序、同值按登记顺序);侧边栏底部没有插件开关按钮,面板不是开关语义,点击即切换到该面板,再次点击当前面板行不切回会话。会话视图顶部有标签栏:默认项「对话」在前,其余为 `conversation.tabs` 登记项;选中插件标签时主区整块换成该插件页面,标签切换不改会话上下文,再次点「对话」回到会话。系统设置的「插件」分组只在有 `settings.page` 登记项时出现,列出全部登记项(页面标题 + 插件名),点进去在同一分组内渲染该页面并有「返回插件列表」。会话视图右侧面板是另外两个页面型槽位的落点:右栏默认展开,页头右侧有一个开关(图标是左栏面板图标的水平镜像),收起后页头只留该开关、右栏不占宽。有 `session.panel.section` 登记时右栏有一个默认页,全部登记项按 order 逐段排下来,每段由宿主画标题、其下按区块顺序渲染;有 `nav.side` 登记时页头出现标签栏,标签多于一个才画标签栏(只有一个标签时直接显示该标签的标题),默认页的标签文案是「会话面板」。右栏换标签不改主区(不写 `activePanelId`)、不改会话上下文,与主区面板是两套状态;窄屏没有右栏的位置,两个右栏槽位在窄屏不渲染。页面顶部是回到会话的面包屑;桌面端侧边栏收起为集成窄导航轨时,逐面板保留一个图标入口(鼠标悬停或键盘聚焦显示面板标题),与 dsh 收起 rail 的逐面板图标一致;移动端仍使用抽屉,不出现窄轨。五个页面型槽位共用同一份区块渲染器(`PluginPageBlocks.tsx`):主区整页、设置里的插件页、右栏段落与右栏标签页只是外壳不同,控件、脏值生命周期与刷新语义完全一致;右栏段落与标签页各自持一份页面模型与表单草稿,互不影响。页面主体按区块顺序渲染,表单区块复用设置详情页的控件与样式 token;动作按钮触发引擎回调,返回刷新指示时立即重新索取模型。
 
 位置型槽位的宿主落点:`composer.toolbar` 的按钮排在输入框下方工具条内宿主开关(深度思考、智能搜索)之后;没有登记时工具条保持原样。`composer.notice` 的通知条在输入卡顶部、附件轨之上,左侧色条随 `tone` 着色,正文为空串的登记不渲染。`overlay.notice` 是右上角的通知栈:同一插件的多条通知合并成一张悬浮卡片,卡片头部是插件名,逐条按 `level` 着色,栈本身不拦截页面点击(卡片可点)。`message.actions` 的按钮排在助手消息的复制、朗读、重新生成之后,每条消息都渲染同一组按钮。`menu.item` 排在会话行与消息右键菜单的宿主项之后;宿主右键菜单是跟随光标的悬浮卡片(点外部或 Esc 关闭),不是原生菜单。不做路由、不做模态遮罩,遵守界面交互禁令(只用气泡通知与悬浮卡片)。
 
-撤销语义:停用撤销该插件的全部槽位登记与两个处理器;卸载时引擎再兜底清一次,避免未激活过的插件留下残留。登记表的每次变更都经订阅通知宿主界面,宿主据此增删导航行、标签栏、设置入口、工具条按钮、通知条、通知卡片、消息按钮、菜单项与会话右栏的段落和标签页;正停在被撤销页面上的视图(主区或设置里的插件页)自动退回会话/插件列表,并用一次气泡说明,不留空白主区。右栏跟随登记表重渲染:停留的标签被撤销时落到第一个可用标签,右栏再没有登记项时整块消失、页头开关一并退出,不留空白右栏。
+撤销语义:停用撤销该插件的全部槽位登记与全部处理器(含异步文档回调);卸载时引擎再兜底清一次,避免未激活过的插件留下残留。登记表的每次变更都经订阅通知宿主界面,宿主据此增删导航行、标签栏、设置入口、工具条按钮、通知条、通知卡片、消息按钮、菜单项与会话右栏的段落和标签页;正停在被撤销页面上的视图(主区或设置里的插件页)自动退回会话/插件列表,并用一次气泡说明,不留空白主区。右栏跟随登记表重渲染:停留的标签被撤销时落到第一个可用标签,右栏再没有登记项时整块消失、页头开关一并退出,不留空白右栏。
+
+### 页面 document 区块与文档编辑
+
+`document` 是页面型槽位的第五种区块, 不新增槽位枚举、能力或挂载点: 仍要求清单申请 `ui:slot` 并把页面槽位写入 `slots` 白名单, 仍由 `context.ui.registerSlot` 登记页面。页面描述里只写 `{ id, type: 'document', labelKey? 或 label? }`, 可选标题与旧区块文案同一口径(`labelKey` 必须是宿主字典键, `label` 是 1 到 40 字符的纯文本); 其余 schema、值、修订号走独立通道, 因此不受 8 KB 页面描述上限约束, 另有下面的合理上限。未知区块类型仍按 `unknown-block-type` 拒绝。
+
+插件在 `activate` 里登记页面与异步文档回调:
+
+```ts
+export const manifest = {
+  id: 'dsc-demo-document',
+  name: 'Demo Document',
+  version: '1.0.0',
+  engines: '^1.0.0',
+  capabilities: ['ui:slot'],
+  slots: ['nav.panel'],
+}
+
+export const activate = (context) => {
+  context.ui.registerSlot('nav.panel', {
+    id: 'asset-editor',
+    title: '资产编辑',
+    blocks: [{ id: 'document', type: 'document', label: '资产内容' }],
+  })
+  context.ui.onSlotDocument('nav.panel', {
+    async load(ref) {
+      // ref: { slot, id, documentId }; 每次装载都重新给 schema 与已保存值
+      return { ok: true, schema, value, revision: 'rev-1' }
+    },
+    async save({ slot, id, documentId, value, revision }) {
+      // revision 是宿主上次成功装载/保存拿到的基线修订号; 同一文档同时只允许一次保存
+      // 语义校验归插件: 失败用 errors 返回带路径的错误, 宿主保留草稿并显示路径
+      return { ok: true, revision: 'rev-2', value }
+      // 或 return { ok: false, message: '标题重复', errors: [{ path: ['variants', 1, 'name'], code: 'duplicate', message: '名称重复' }] }
+    },
+    async importText({ slot, id, documentId, text }) {
+      // 只有用户主动选择文本文件后读出的字符串; 插件拿不到 File、路径或文件系统
+      const candidate = parseYourFormat(text) // 解析失败: return { ok: false, message: '...', errors? }
+      return { ok: true, value: candidate } // 宿主再按 schema 校验; 通过只进入脏草稿, 保存前不覆盖已保存值
+    },
+    async exportDocument({ slot, id, documentId, value, revision, dirty }) {
+      // value 是当前草稿, revision 是已保存基线; dirty 表示两者是否不同
+      // 文件名、MIME 与文本都由插件完整生成, 宿主不改写文本, 只清洗文件名并触发下载
+      return { ok: true, fileName: 'asset.json', mime: 'application/json', text: serializeYourFormat(value) }
+    },
+  })
+}
+```
+
+受限 schema 是纯 JSON 的自描述联合, 不执行任意表达式; 根必须是固定属性对象, 每个对象字段带唯一 `key`(字母或下划线开头, 字母/数字/下划线/连字符, 至多 64 字符; 禁止 `__proto__`、`prototype`、`constructor`)。节点形态:
+
+```ts
+type DocNode =
+  | { type: 'string'; label?: string; labelKey?: string; description?: string; multiline?: boolean; minLength?: number; maxLength?: number; pattern?: string }
+  | { type: 'number' | 'integer'; label?: string; labelKey?: string; description?: string; min?: number; max?: number; step?: number }
+  | { type: 'boolean'; label?: string; labelKey?: string; description?: string }
+  | { type: 'enum'; label?: string; labelKey?: string; description?: string; options: { value: string; label?: string; labelKey?: string }[] }
+  | { type: 'array'; label?: string; labelKey?: string; description?: string; items: DocNode; minItems?: number; maxItems?: number }
+  | { type: 'object'; label?: string; labelKey?: string; description?: string; fields: DocField[] }
+
+type DocField = DocNode & { key: string; required?: boolean }
+```
+
+`labelKey` 只能命中宿主 i18n 字典; `label`、`description`、枚举选项的 `label` 与插件错误 `message` 都是插件直给的纯文本, 宿主按文本节点转义渲染, 不 `dangerouslySetInnerHTML`, 不渲染插件 HTML。控件文案、加载/保存/导入/导出与宿主校验提示走宿主中英文字典。可选字段缺省合法, 宿主给每个字段一个「可选」标记与清除按钮; 对象数组支持增、删与上移/下移, 字符串数组同一套; 多行字符串用 `textarea`; 字段问题按 `path` 数组(如 `['variants', 1, 'name']`)显示为 `$.variants[1].name`。
+
+规模与形态上限: schema 序列化不超过 128 KiB, 值不超过 512 KiB, 导入文本与导出文本各不超过 1 MiB; schema 嵌套深度不超过 8, 节点总数不超过 256, 数组硬上限 500 项, 字符串校验上限 200000 字符, 修订号 1 到 200 字符; 值必须是纯 JSON(字符串、有限数字、布尔、null、数组与普通对象), 未知对象键与超限值都会被宿主拒绝。导入文件在宿主侧先按 1 MiB 上限读取, 拒绝非文本 MIME 与含 NUL 的内容; 插件只收到文本字符串。
+
+状态与回调语义: 宿主保存草稿、baseline、revision 与 dirty/invalid; 保存前先做结构、必填、类型、范围、长度、正则、枚举与数组边界的宿主校验, 不合法不发请求。保存请求带当前草稿与基线 `revision`; 成功返回新 `revision`(可带规范化后的 `value`)后宿主才清脏并更新 baseline, 失败保留草稿、显示 `message` 与每个 `errors[].path`; 取消只回退到 baseline, 不调用插件。`load`/`importText` 的畸形返回、抛错、超时(15 秒)与超限都被收敛成带 `code` 的失败结果并写插件日志; 每次回调返回后复核页面登记与回调身份, 页面切换、插件停用、回调替换或同文档重新装载后的迟到结果一律丢弃。同插件再次 `onSlotDocument` 替换前一份; 释放函数进入 disposer 集合, 停用/卸载随引擎清理。`onSlotDocument` 登记占一次 `ui:slot` 名额(与 `registerSlot`、`onSlotAction`、`onSlotData` 共用 20 次 / 10 秒), 之后宿主发起的回调不逐次占名额。同一插件同一文档同时只允许一次保存, 第二次返回 `busy`。
+
+宿主侧入口是 `engine.loadSlotDocument(pluginId, ref)`、`saveSlotDocument`、`importSlotDocument`、`exportSlotDocument`; 纯模型与校验从 `pluginDocuments.ts` 导出, 页面编辑器在 `components/plugins/SlotDocumentEditor.tsx`。旧宿主忽略不了 `document` 区块, 会按未知区块拒绝整份页面描述; 需要兼容旧宿主的插件应由插件侧按宿主版本降级, 不在宿主里静默收编未知类型。
 
 ### 供应端点能力与注册表
 

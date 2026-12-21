@@ -53,7 +53,7 @@ Note that we only provide the creation, display, and distribution of **static we
 
 ## Plugin panel
 
-The plugin panel is where plugins are managed inside the app, and it takes over the main area: in the expanded sidebar, the Plugins entry sits in the navigation area above the conversation list, and clicking it switches to the plugin page; to return to the chat, click any conversation or New chat (clicking the Plugins entry again does not switch back). When the sidebar is collapsed, the entry is the plugin icon in the top-left button group.
+The plugin panel is where plugins are managed inside the app, and it takes over the main area: in the expanded sidebar, the Plugins entry sits in the navigation area above the conversation list, and clicking it switches to the plugin page; to return to the chat, click any conversation or New chat (clicking the Plugins entry again does not switch back). On desktop, when the sidebar is collapsed, the entry remains as the plugin icon in the narrow navigation rail on the left; the bottom of that rail also has a Settings entry, and hovering over the icon or focusing it with the keyboard shows its tooltip. On mobile, the collapsed sidebar still uses a drawer.
 
 | Tab | Purpose |
 |:---:|:---:|

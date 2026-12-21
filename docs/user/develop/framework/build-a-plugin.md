@@ -111,7 +111,7 @@ export const activate = (context) => {
 | `export const manifest` | 安装依据。用户从地址安装时不必再提供清单;写在 `default` 导出对象上也能识别,模块顶层的具名导出优先 |
 | `capabilities` | 申请的能力,必须在核心能力表内且不得重复。未申请的能力被调用时抛 `PluginCapabilityError` |
 | `mounts` | 声明要挂载的位置。只有声明了 `session:changed` 才能调用 `context.events.on('session:changed', ...)`;只有声明了 `chat:before-request` 才能调用 `context.chat.onBeforeRequest(...)` |
-| `slots` | 声明要登记的 UI 槽位白名单。只有申请了能力 `ui:slot` 并把槽位写入 `slots`,才能用 `context.ui.registerSlot` 登记该槽位、用 `context.ui.onSlotAction` 与 `context.ui.onSlotData` 登记该槽位的动作与数据处理器 |
+| `slots` | 声明要登记的 UI 槽位白名单。只有申请了能力 `ui:slot` 并把槽位写入 `slots`,才能用 `context.ui.registerSlot` 登记该槽位,并用 `context.ui.onSlotAction`、`context.ui.onSlotData` 与 `context.ui.onSlotDocument` 登记该槽位的动作、数据与文档处理器 |
 | `conflicts` | 冲突的插件 id,在安装期与启用期都生效,两个方向都算:安装时本清单列出的插件已安装、或某个已安装插件的清单里声明排斥本插件,都会发出警告且不拒绝安装——对方处于启用状态时新插件保持停用并写入待决定记录,对方已停用时仅警告;启用时只算正在运行的插件,冲突则按保守策略处置——把冲突双方全部停用、把这组冲突写进待决定记录,再由用户在插件面板选择保留哪一个;两边互相声明时按双向冲突处置,方向只影响文案 |
 | `activate(context)` | 启动入口,可返回 Promise;抛错或超过 5 秒会让插件进入 `failed`,引擎与其他插件继续运行 |
 | `deactivate()` | 停用入口,可选,可返回 Promise,超时 3 秒;之后引擎执行 `events.on` 返回的释放函数并清空挂载点 |
@@ -131,7 +131,7 @@ export const activate = (context) => {
 | `notify` | 全部插件 | `context.ui.notify` | 10 次 / 10 秒 |
 | `settings:locale` | 全部插件 | `context.settings.locale` | 60 次 / 10 秒 |
 | `settings:surface` | 全部插件 | `context.settings.register`、`context.settings.values`、`context.settings.overrides`、`context.settings.onChange` | 60 次 / 10 秒 |
-| `ui:slot` | 全部插件 | `context.ui.registerSlot`、`context.ui.onSlotAction`、`context.ui.onSlotData` | 20 次 / 10 秒(仅登记) |
+| `ui:slot` | 全部插件 | `context.ui.registerSlot`、`context.ui.onSlotAction`、`context.ui.onSlotData`、`context.ui.onSlotDocument` | 20 次 / 10 秒(仅登记) |
 | `plugins:storage` | 全部插件 | `context.storage.get`、`set`、`remove` | 100 次 / 10 秒 |
 | `chat:request` | 全部插件 | `context.chat.onBeforeRequest` | 10 次 / 10 秒(仅登记) |
 | `assets:read` | 全部插件 | `context.assets.readText`、`context.assets.readBytes` | 120 次 / 10 秒 |
@@ -141,9 +141,9 @@ export const activate = (context) => {
 
 `context.id` 与 `context.version` 是引擎注入的两个只读成员,分别取自清单的 `id` 与 `version`,不需要申请能力,也不占用限流名额。
 
-上表的限流只约束调用次数。单次超时只对异步成员生效: `context.sessions.list`、`context.sessions.read`、`context.settings.locale`、`context.settings.overrides` 各 3 秒,外源请求由内核自己的超时中止(读取 10 秒、计数请求 5 秒),资产读取同样由内核在 10 秒后中止,`context.provider.run` 的 15 秒只覆盖「建立调用」这一段(`text.generate` 的回流在调用返回后惰性产出,不占这个预算);`context.sessions.rename`、`context.ui.notify` 与 `context.storage.get`、`set`、`remove` 是同步调用,没有超时;`context.settings.register`、`context.settings.values`、`context.settings.onChange` 与 `context.ui` 的三个槽位成员(`registerSlot`、`onSlotAction`、`onSlotData`)同为同步调用。
+上表的限流只约束调用次数。单次超时只对异步成员生效: `context.sessions.list`、`context.sessions.read`、`context.settings.locale`、`context.settings.overrides` 各 3 秒,外源请求由内核自己的超时中止(读取 10 秒、计数请求 5 秒),资产读取同样由内核在 10 秒后中止,`context.provider.run` 的 15 秒只覆盖「建立调用」这一段(`text.generate` 的回流在调用返回后惰性产出,不占这个预算);`context.sessions.rename`、`context.ui.notify` 与 `context.storage.get`、`set`、`remove` 是同步调用,没有超时;`context.settings.register`、`context.settings.values`、`context.settings.onChange` 与 `context.ui` 的四个槽位登记成员(`registerSlot`、`onSlotAction`、`onSlotData`、`onSlotDocument`)同为同步调用;`onSlotDocument` 登记后由宿主发起的 `load`/`save`/`importText`/`exportDocument` 回调是异步的,单次 15 秒超时。
 
-`events:session` 与 `chat:request` 的限流只算登记次数:每次 `context.events.on`、每次 `context.chat.onBeforeRequest` 各占一个名额,之后的事件回调与请求前调用由引擎发起,不再占用名额。`ui:slot` 同为登记型成员:每次 `context.ui.registerSlot`、`context.ui.onSlotAction`、`context.ui.onSlotData` 各占一个名额,槽位动作回调与页面数据索取由引擎发起,不占名额。同一插件在一次激活内最多登记 5 个事件处理器,第 6 次登记在 10 秒窗口内抛 `PluginRateLimitError` 并提示 `pluginCallRateLimited`,窗口滚过之后可以继续登记。请求前处理器另有 10 毫秒的单次预算,见下文「[请求前补丁](#请求前补丁)」。
+`events:session` 与 `chat:request` 的限流只算登记次数:每次 `context.events.on`、每次 `context.chat.onBeforeRequest` 各占一个名额,之后的事件回调与请求前调用由引擎发起,不再占用名额。`ui:slot` 同为登记型成员:每次 `context.ui.registerSlot`、`context.ui.onSlotAction`、`context.ui.onSlotData`、`context.ui.onSlotDocument` 各占一个名额,槽位动作、页面数据与文档回调由引擎发起,不占名额。同一插件在一次激活内最多登记 5 个事件处理器,第 6 次登记在 10 秒窗口内抛 `PluginRateLimitError` 并提示 `pluginCallRateLimited`,窗口滚过之后可以继续登记。请求前处理器另有 10 毫秒的单次预算,见下文「[请求前补丁](#请求前补丁)」。
 
 `net:fetch` 只对内置插件开放。第三方插件在清单里申请它时,安装结果为 `unknown-capability`,与申请一个不存在的能力表现一致;调用层还会再校验一次。第三方插件需要联网时由宿主决定是否开放,口径见上文「[联网](#联网)」。
 
@@ -383,7 +383,7 @@ export const activate = (context) => {
 | `message.actions` | 位置型 | 助手消息底部的操作行 | `id`、`items`(1 到 8 个 `{ key, labelKey 或 label }`)、`order`? |
 | `menu.item` | 位置型 | 会话行与消息的右键菜单 | `id`、`target`(`message`/`session`)、`labelKey` 或 `label`、`actionKey`、`order`? |
 
-页面型槽位选中后渲染该页面:`nav.panel`、`conversation.tabs` 与 `settings.page` 在主区整块渲染(设置里的插件页渲染在设置分组内),页面顶部是回到会话的面包屑;`session.panel.section` 与 `nav.side` 渲染在会话视图可收起的右栏,前者按 `order` 排成带标题的段落,后者以标签切换且不改主区与会话上下文,两者都没有登记时右栏不渲染;位置型槽位没有整页,只渲染一个按钮、一条通知或一项菜单,点击经 `ui:slot-action` 回调插件。
+页面型槽位选中后渲染该页面:`nav.panel`、`conversation.tabs` 与 `settings.page` 在主区整块渲染(设置里的插件页渲染在设置分组内),页面顶部是回到会话的面包屑;`session.panel.section` 与 `nav.side` 渲染在会话视图可收起的右栏,前者按 `order` 排成带标题的段落,后者以标签切换且不改主区与会话上下文,两者都没有登记时右栏不渲染;位置型槽位没有整页,只渲染一个按钮、一条通知或一项菜单,点击经 `context.ui.onSlotAction` 登记的处理器回调插件。
 
 ```ts
 export const manifest = {
@@ -464,7 +464,7 @@ export const activate = (context) => {
 
 位置型槽位的描述字段见上文「可用槽位」表:共同字段是 `id` 与可选的 `order`,`labelKey` / `textKey` 与 `label` / `text` 各自二选一(文本上限 2000 字符),`actionKey` 与 `id` 共用键词表;`composer.notice` 用 `tone`、`overlay.notice` 用 `level`,取值都是 `info`/`warning`/`error`;`menu.item` 的 `target` 取 `message` 或 `session`;它们都不带 `blocks`。
 
-区块四种:
+区块五种:
 
 | 区块 | 内容 | 说明 |
 |:---:|:---:|:---:|
@@ -472,6 +472,7 @@ export const activate = (context) => {
 | `list` | `{ items, itemAction? }` | 条目数组(至多 200 条),每条 `{ key, titleKey 或 title, description?, badgeKey 或 badge }`;条目键不得重复;`itemAction` 是可选的逐条动作 `{ key, labelKey 或 label }` |
 | `form` | `{ fields }` | 复用设置表面的五种字段描述与控件,字段键在同一页面内不得重复 |
 | `actions` | `{ items }` | 按钮组(至多 8 个),每项 `{ key, labelKey 或 label }`,键不得重复 |
+| `document` | `{ labelKey? 或 label? }` | 轻量入口;schema、值与 revision 走 `context.ui.onSlotDocument` 的独立异步通道,不受页面描述 8 KB 上限约束,见下文「通用文档编辑」 |
 
 校验即拒绝:槽位不在枚举、槽位未写入清单白名单、同槽位内 id 与其他插件重复、非法 id、非法文案、非法图标键、非法排序、非法动作键、非法 `tone`/`level`、非法 `target`、空区块、重复区块 id、未知区块类型、非法条目、非法动作、非法说明文字、非法表单字段、跨区块重复字段键或超规模都让整份注册失败,抛 `PluginSlotError`,`code` 是结构化的问题码,并提示 `pluginSlotRejected`(白名单缺失另提示 `pluginSlotNotGranted`);描述序列化后不超过 8 KB。登记返回带槽位名与页面 id 的句柄,释放函数停用随引擎清理;同一插件重复登记同 id 槽位时替换前一份。
 
@@ -479,10 +480,58 @@ export const activate = (context) => {
 
 - 用户点击动作按钮、工具条按钮或菜单项时,引擎同步调用 `onSlotAction(slot, handler)` 登记的处理器一次,载荷 `{ slot, id, actionId, itemKey?, form? }`:`slot` 一定出现(同一份回调可服务本插件登记的多个槽位),`itemKey` 在 list 逐条动作、消息操作行(消息 id)与菜单项(会话 id 或消息 id)上出现,`form` 是页面表单区块的当前草稿值,页面没有表单区块时不出现。
 - 处理器同步返回 `{ refresh: true }` 表示页面数据已变化,宿主随即调 `onSlotData(slot, handler)` 登记的处理器索取新模型;返回其他值或什么都不返回时页面保持原样。异步工作由插件自行发起,完成后用 `context.ui.notify` 提示。位置型槽位没有页面模型,返回刷新指示不会触发额外索取。
-- 未实现 `ui:slot-data` 时宿主用登记时的描述静态显示;实现了的话,宿主在进入页面与收到刷新指示时索取当前模型,返回的模型按登记期同一份校验,非法、抛错或 slot/id 与所请求页面不一致时回落到缺省模型,返回 null 表示沿用登记描述。
+- 未实现 `onSlotData` 时宿主用登记时的描述静态显示;实现了的话,宿主在进入页面与收到刷新指示时索取当前模型,返回的模型按登记期同一份校验,非法、抛错或 slot/id 与所请求页面不一致时回落到缺省模型,返回 null 表示沿用登记描述。
 - 页面表单的值只活在宿主侧:改动即脏、字段级非法给出问题文案、可重置为默认,没有落盘动作;用户点击动作按钮时随载荷交给插件。
-- 两个挂载点(`ui:slot-action`、`ui:slot-data`)的回调由引擎发起,不占限流名额;`ui:slot` 的限流按登记次数计。
+- 槽位动作、页面数据与文档回调都由引擎发起,不占限流名额;`ui:slot` 的限流按登记次数计(`registerSlot`、`onSlotAction`、`onSlotData`、`onSlotDocument` 每次登记各占一个名额)。
 - 位置型槽位没有数据回流:登记即显示,撤销即消失。需要按状态变化的功能请改登记内容并重新 `registerSlot`(同一插件同 id 会替换前一份),或用 `context.ui.notify` 发一条气泡提示。
+
+#### 通用文档编辑（document 区块）
+
+页面区块新增第五种 `document`:页面描述里只写轻量入口 `{ id, type: 'document', labelKey? 或 label? }`,schema、值与 revision 走 `context.ui.onSlotDocument(slot, handler)` 的独立异步通道,因此不受页面描述 8 KB 上限约束。登记仍需 `ui:slot` 能力与 `slots` 白名单;每次 `onSlotDocument` 登记占一次 `ui:slot` 名额,回调由宿主发起不占名额。同一插件再次登记替换前一份,释放函数随 disposer 清理,停用或卸载后迟到结果不写回。
+
+```ts
+const schema = {
+  type: 'object',
+  fields: [
+    { key: 'title', type: 'string', label: '标题', required: true, maxLength: 120 },
+    { key: 'body', type: 'string', label: '正文', multiline: true, maxLength: 200000 },
+    { key: 'tone', type: 'enum', label: '语气', options: [{ value: 'formal', label: '正式' }] },
+    { key: 'tags', type: 'array', label: '标签', items: { type: 'string', maxLength: 40 }, maxItems: 20 },
+  ],
+}
+
+const handle = context.ui.registerSlot({
+  slot: 'nav.panel',
+  id: 'doc-page',
+  title: '文档',
+  blocks: [{ id: 'document', type: 'document', label: '内容' }],
+})
+
+context.ui.onSlotDocument(handle.slot, {
+  async load(ref) { // ref = { slot, id, documentId }
+    return { ok: true, schema, value: { title: '示例' }, revision: 'rev-1' }
+  },
+  async save({ value, revision }) { // 请求另带 slot/id/documentId
+    return { ok: true, revision: 'rev-2', value }
+    // 语义校验失败: return { ok: false, message: '标题重复', errors: [{ path: ['title'], code: 'duplicate', message: '...' }] }
+  },
+  async importText({ text }) { // 只收到用户选择文本文件的内容, 拿不到 File、路径或文件系统
+    return { ok: true, value: parseYourFormat(text) }
+  },
+  async exportDocument({ value, revision, dirty }) { // value 是当前草稿, revision 是已保存基线
+    return { ok: true, fileName: 'asset.json', mime: 'application/json', text: serializeYourFormat(value) }
+  },
+})
+```
+
+回调约定:
+
+- `load(ref)` 返回 `{ ok: true, schema, value, revision }` 或 `{ ok: false, message? }`;schema/value 由宿主校验,revision 是 1 到 200 字符的非空字符串。
+- `save(request)` 的请求是 `{ slot, id, documentId, value, revision }`;返回 `{ ok: true, revision, value? }` 或 `{ ok: false, message?, errors?: [{ path, code?, message? }] }`。`path` 是 `(string | number)[]`,宿主显示为 `$.assets[0].text` 这类路径;错误 `message` 按纯文本显示。宿主先做结构、必填、类型、范围、长度、正则、枚举与数组边界校验,不合法不发请求;保存中冻结编辑并拒绝第二次保存(引擎按同一插件同一文档去重)。成功后宿主用新 `revision` 与 `value`(未给时用刚提交的草稿)清脏;失败保留草稿并显示路径错误;取消只回退 baseline,不回调插件。
+- `importText(request)` 的请求是 `{ slot, id, documentId, text }`;成功返回候选 `{ ok: true, value }` 或失败 `{ ok: false, message?, errors? }`。候选还要通过宿主 schema 校验;通过后只进入脏草稿,用户点保存前不覆盖已保存值;解析失败保留当前草稿并显示错误。宿主只读取用户主动选择的文本文件(不超过 1 MiB,拒绝非文本 MIME 与含 NUL 的内容),插件只收到字符串。
+- `exportDocument(request)` 的请求是 `{ slot, id, documentId, value, revision, dirty }`;成功返回完整 `{ ok: true, fileName, mime, text }` 或失败 `{ ok: false, message? }`。宿主校验 MIME 形态与大小(文本不超过 1 MiB),清洗文件名(只留最后一段、去掉控制与保留字符、规避 Windows 设备名、最长 120 字符、空名回退 `document.txt`)后下载;下载内容逐字使用插件返回的 `text`,宿主不重新 JSON 序列化。
+- schema 是纯 JSON 自描述联合,不执行表达式:根为 `{ type: 'object', fields: DocField[] }`,节点支持 `string`(`multiline`、`minLength`/`maxLength`、`pattern`)、`number`/`integer`(`min`/`max`/`step`)、`boolean`、`enum`(`options: { value, label?, labelKey? }[]`)、`array`(`items`、`minItems`/`maxItems`)与 `object`(`fields`);`DocField = DocNode & { key, required? }`,可选字段缺省合法。对象数组与字符串数组支持增删和上移/下移,多行字符串用 `textarea`。`labelKey` 只能命中宿主 i18n 字典;`label`、`description`、选项文案与错误 `message` 都是插件直给的纯文本,宿主按文本节点渲染,不注入 HTML。
+- 上限:schema 序列化不超过 128 KiB,值不超过 512 KiB;schema 深度不超过 8、节点总数 256、数组 500 项、字符串校验 200000 字符。值必须是纯 JSON,未知对象键拒绝。宿主保存草稿、baseline、revision 与 dirty/invalid,并用 epoch 与回调身份丢弃页面切换、重新装载或回调替换后的迟到响应;`load`/`save`/`importText`/`exportDocument` 的异常、畸形返回与超时(15 秒)都按结构化失败处理。
 
 ## 本地加载验证
 
