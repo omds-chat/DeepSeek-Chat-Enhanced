@@ -241,6 +241,37 @@ export const selectedSource = (
 }
 
 /**
+ * 注册表的变更版本与订阅者。
+ * 宿主设置页与发送前复核据此刷新: 声明、替换、注销与清空后通知;
+ * 重复提交完全相同的声明、注销不存在的条目这类无实际变化的操作不通知。
+ */
+let sourceRevision = 0
+const sourceListeners = new Set<() => void>()
+
+/** 注册表当前版本; 每次生效声明变化递增, 供 useSyncExternalStore 作快照 */
+export const sourceRegistryRevision = (): number => sourceRevision
+
+/** 订阅注册表声明变化; 返回退订函数 */
+export const subscribeSourceRegistry = (listener: () => void): (() => void) => {
+  sourceListeners.add(listener)
+  return () => {
+    sourceListeners.delete(listener)
+  }
+}
+
+/** 声明实际发生变化后递增版本并通知订阅者; 订阅者抛错不阻断其他订阅者, 也不回滚已生效的声明 */
+const announceSourceChange = (): void => {
+  sourceRevision += 1
+  for (const listener of [...sourceListeners]) {
+    try {
+      listener()
+    } catch {
+      // 订阅者自身出错不影响其他订阅者
+    }
+  }
+}
+
+/**
  * 登记一条供应端点声明。
  * 登记前统一规范化: 描述里的 baseUrl 先过 normalizeSourceDescriptor, 注册表里保存与比对的都是规范化后的值。
  * 基址的 http 放行策略由调用方传入: 引擎按宿主的局域网开关给, 夹具不传时保持默认的严格口径。
@@ -262,8 +293,10 @@ export const declareSource = (
   )
   if (existing === undefined) {
     declarations.push({ owner, descriptor: normalized })
+    announceSourceChange()
   } else if (!sameDeclaration(existing.descriptor, normalized)) {
     existing.descriptor = normalized
+    announceSourceChange()
   }
   return sourceView().conflicts.filter(
     (conflict) => conflict.rejectedOwner === owner && conflict.sourceId === normalized.id
@@ -272,15 +305,29 @@ export const declareSource = (
 
 /** 撤销某个插件对某个端点 id 的声明; 只动该 owner 自己的条目, 其他 owner 的声明不受影响 */
 export const forgetSource = (owner: string, id: string): void => {
-  declarations = declarations.filter((item) => item.owner !== owner || item.descriptor.id !== id)
+  const next = declarations.filter((item) => item.owner !== owner || item.descriptor.id !== id)
+  if (next.length === declarations.length) {
+    return
+  }
+  declarations = next
+  announceSourceChange()
 }
 
 /** 撤销某个插件的全部声明; 停用与卸载时调用 */
 export const forgetSources = (owner: string): void => {
-  declarations = declarations.filter((item) => item.owner !== owner)
+  const next = declarations.filter((item) => item.owner !== owner)
+  if (next.length === declarations.length) {
+    return
+  }
+  declarations = next
+  announceSourceChange()
 }
 
 /** 清空注册表; 只给内存夹具使用 */
 export const resetSources = (): void => {
+  if (declarations.length === 0) {
+    return
+  }
   declarations = []
+  announceSourceChange()
 }

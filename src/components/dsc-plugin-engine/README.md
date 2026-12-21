@@ -20,7 +20,7 @@ dsc-plugin-engine/
 ├── pluginSettings.ts # 插件设置表面：字段描述校验、注册表与值读写门面（secret 走凭证库）
 ├── pluginSlots.ts   # 插件 UI 槽位：槽位枚举与白名单校验、按槽位分流的描述校验、登记表（含变更订阅）与动作、数据处理器
 ├── credentials.ts  # 供应端点凭证存取（IndexedDB，键为端点 id + 基址，插件不可见）
-├── providerRun.ts  # 按端点执行：选端点、读凭证、调 source:run、错误归类
+├── providerRun.ts  # 按端点执行：选端点、读凭证、调 source:run、错误归类；宿主文本入口与状态码
 ├── db.ts           # 安装记录与待决定冲突组的持久化（IndexedDB，不可用时降级为内存）
 ├── pendingConflicts.ts # 待决定冲突组：形态收敛、合并与按卸载清理
 ├── storage.ts      # 旧版 localStorage 记录的读取与清理，仅用于迁移
@@ -173,6 +173,8 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | `provider:run` | 10 次 / 10 秒 | 15 秒(只覆盖建立调用) | `context.provider.run` |
 
 `provider:source` 的上限按「声明次数」计:每次 `context.provider.registerSource` 占一个名额,一个插件可能声明多条端点,因此上限取 50;同一插件对同 id 的再次声明也占一个名额,并替换自己的旧定义。`context.provider.unregisterSource(id)` 只撤销本插件自己的该 id 声明,不占名额。声明超过上限抛 `PluginRateLimitError`,整次激活失败并按失败路径撤销该插件的全部声明。
+
+`provider:run` 的 10 次 / 10 秒与 15 秒超时只约束插件入口 `context.provider.run`；宿主经 `PluginEngine.hostProviderText` 发起的执行不经过插件上下文，不占这个窗口，也不套用该超时。
 
 表里的「同步调用」表示该成员同步返回,没有超时(同步调用不适用超时),策略表因此不给它填超时数值;`events:session`、`chat:request` 与 `ui:slot` 只登记、不逐次执行耗时操作,同样没有超时。超时只对异步成员生效:`settings:surface` 的 3 秒只落在异步成员 `overrides` 上,登记、读值与订阅登记都是同步成员,不受影响。
 
@@ -490,7 +492,7 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 
 引擎内部以导出的 `sourceOwner(id)` 查询该 id 当前生效的声明方，返回值是合并结果里的 kept owner，不包含只登记在 `owners` 里的同定义后声明方与冲突落败方；设置凭证映射的归属校验与 `provider.run` 显式 `sourceId` 的归属校验共用这个口径。
 
-`engine.sourceRegistry()` 返回合并后的端点描述、端点 id 到声明方的 `owners`、能力矩阵与冲突列表，供设置界面展示。能力矩阵对九个端点能力逐项给出提供它的端点 id，没有端点提供时为空数组。`context.provider.unregisterSource(id)` 只撤销本插件自己的该 id 声明，其他声明方仍保留，首声明方退出后下一份声明重新成为唯一定义。停用或卸载插件时撤销该插件的全部声明。
+`engine.sourceRegistry()` 返回合并后的端点描述、端点 id 到声明方的 `owners`、能力矩阵与冲突列表，供设置界面展示。能力矩阵对九个端点能力逐项给出提供它的端点 id，没有端点提供时为空数组。`context.provider.unregisterSource(id)` 只撤销本插件自己的该 id 声明，其他声明方仍保留，首声明方退出后下一份声明重新成为唯一定义。停用或卸载插件时撤销该插件的全部声明。`engine.subscribeSourceRegistry(listener)` 与 `engine.sourceRegistryRevision()` 供宿主设置页与发送前复核订阅注册表变化（无实际变化的重复声明或注销不通知）；`engine.providersReady()` 在启动恢复完成后 resolve，宿主发送前先等它，避免刷新后过早判端点不存在。
 
 `credentials.ts` 供引擎的执行路径与设置写侧使用：读 `readSourceCredential(sourceId, baseUrl, policy?)`、写 `writeSourceCredential(sourceId, baseUrl, apiKey, policy?)`、按精确键清理 `clearSourceCredential(sourceId, baseUrl, policy?)`；带 `sourceCredential` 映射的 secret 字段由 `pluginSettings.ts` 调用写、读与清理，无映射的 secret 走同文件的 `plugin-secret:` 键空间。基址规范化与声明期同源——引擎传入宿主的局域网 http 开关，夹具不传时保持默认的严格口径——与安装记录分库（`<APP_NAME>-plugin-sources`），键是「端点 id + 规范化后的基址」，IndexedDB 不可用时降级为内存镜像。写入或清除落盘失败时返回 `{ ok: false, reason }`：写入回滚本次内存改动（原先有值则还原），清除保留原内存镜像与数据库记录；清除成功、记录不存在或参数不合法时返回 `{ ok: true }`。读取结论有三态：`ok` 可用；`missing` 没有记录；`stale` 同一端点 id 还存在别的基址的记录，说明端点换过主机，必须重新填写，不能把旧 Key 发到新主机。它不从引擎门面再导出，插件既拿不到读写入口，也拿不到任何凭证值。
 
@@ -610,7 +612,7 @@ export const listModels = async (context) => {
 }
 ```
 
-限流 10 次 / 10 秒，单次超时 15 秒。超时只覆盖「建立调用」这一段：`text.generate` 的回流在调用返回后惰性产出，占的是调用方的迭代时间，不占这个预算；要中断就在 `options.signal` 上取消。`options.sourceId` 只决定本次在调用方当前生效拥有的端点中选哪个，不改变限流与超时口径；未给时仍取全局第一个端点。
+限流 10 次 / 10 秒，单次超时 15 秒。超时只覆盖「建立调用」这一段：`text.generate` 的回流在调用返回后惰性产出，占的是调用方的迭代时间，不占这个预算；要中断就在 `options.signal` 上取消。`options.sourceId` 只决定本次在调用方当前生效拥有的端点中选哪个，不改变限流与超时口径；未给时仍取全局第一个端点。宿主侧另走 `engine.hostProviderText`，不受这两条限制，见下节。
 
 后续计划：
 
@@ -618,6 +620,30 @@ export const listModels = async (context) => {
 - 端点归属只收紧了显式 `sourceId`。显式选择必须由调用插件当前生效拥有；未给 `sourceId` 的缺省首端点仍只认注册表，是全局的：拿到 `provider:run` 的插件仍可能在别的插件声明的首端点上发起调用，用的是用户为那个端点填的 Key。「可选集合按插件限定」与用户级默认选择仍未落地。
 - 其余七项能力的接通顺序与 `dsc-core` 的落地顺序一致：先在内核补齐载荷与回流解析，再放开 `provider:run` 的判定，插件不需要改调用形态。
 - 失败回退尚未决定。当前不做静默换端点：显式 `sourceId` 找不到、当前生效方不是调用方或未声明能力时直接拒绝，缺省选中的端点缺凭证时也不换端点；插件声明了某个端点，就应该知道请求打到了哪里，自动回退会让「谁在生效」重新变成隐式状态。
+
+
+#### 宿主侧文本执行面（仅 `PluginEngine`）
+
+宿主不需要伪造插件 id：`PluginEngine` 门面另有宿主专用成员，均不在 `PluginContext` 上，`context.provider` 仍只有 `registerSource`、`unregisterSource` 与 `run`。
+
+| 成员 | 语义 |
+|:---:|:---|
+| `hostProviderText(sourceId, payload, options?)` | 仅宿主可调，只执行 `text.generate`。`sourceId` 必传，不从注册表默认挑第一个端点；只认当前生效注册表（`sourceView().sources`）里的端点，冲突落败方与已停用声明取不到。不核对插件归属，不经过 `provider:run` 的限流与 15 秒超时；引擎按端点 id 与基址读凭证后经 `source:run` 调 core，凭证不出现在结果或错误里。返回 `{ source, events }`，`source` 是生效的端点描述，`events` 惰性产出 `text`、`thinking`、`title` 与 `end` 事件；取消用 `options.signal`。 |
+| `subscribeSourceRegistry(listener)` | 订阅注册表声明变化，返回退订函数；声明、替换、注销与 `resetSources` 清空后同步通知，重复提交相同声明或注销不存在的条目不通知；订阅者抛错不影响其他订阅者。`sources.ts` 也直接导出同名函数供界面层使用。 |
+| `sourceRegistryRevision()` | 注册表当前版本；每次生效声明变化递增，供 `useSyncExternalStore` 作快照。`engine.sourceRegistry()` 每次返回新视图，不能直接当快照。`sources.ts` 也直接导出同名函数。 |
+| `providersReady()` | 返回启动恢复（含激活中的内置插件与外部插件恢复结束）后 resolve 的 Promise；恢复失败只记 `engineLogs()`，同样 resolve。宿主发送前与设置页应先等它就绪，再按 `engine.sourceRegistry()` 复核端点存在且声明了所需能力。 |
+
+宿主入口的失败一律抛 `HostProviderError`，字段为 `code`、`sourceId`、`detail` 与可选的 `status`：
+
+| `code` | 含义 |
+|:---:|:---|
+| `source-unavailable` | 显式 `sourceId` 不在当前生效注册表，或生效端点未声明 `text.generate` |
+| `credential-missing` / `credential-stale` | 与插件 `provider.run` 的凭证结论相同 |
+| `credential-rejected` | 端点以 401 或 403 拒绝凭证，`status` 为 401/403 |
+| `capability-unimplemented` | core 尚未接通该能力 |
+| `endpoint-unreachable` / `protocol-error` | 与插件 `provider.run` 的归类相同；`protocol-error` 带 `status` 时可用于后续宿主错误提示（402、429、5xx 等） |
+
+`status` 来自上游 `ApiError.status`，只在协议客户端给出数字状态码时存在；流迭代期才发生的失败同样折成 `HostProviderError` 并保留 `status`。已取消的调用（建立阶段或迭代期）原样抛出取消原因，不包装成宿主错误；调用方应像既有发送路径一样以 `signal.aborted` 判 `stopped`。`PluginProviderRunError` 也新增了同名可选 `status`，现有 `code`、`message`、`detail` 与归属校验口径不变，插件照旧只认 `PluginProviderRunError`。导出类型包括 `HostProviderError`、`HOST_PROVIDER_ERROR_CODES`、`HostProviderErrorCode`、`HostProviderTextResult`、`HostProviderTextOptions` 与 `HostProviderTextDeps`。
 
 ### 持久化与启动恢复
 

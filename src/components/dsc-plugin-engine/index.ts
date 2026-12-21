@@ -19,12 +19,13 @@ import {
   type CoreRequestPatch,
   type CoreRequestPreview,
   type CoreSourceDescriptor,
+  type CoreTextGeneratePayload,
 } from '../dsc-core/index.js'
 import { createAssetAnnouncer } from './assetAccess.js'
 import { createAssetDownloader, type DownloadCardSink } from './assetDownload.js'
 import { createDownloadCardStore, formatAssetBytes } from './downloadCard.js'
 import { checkTrustedCapability } from './registry.js'
-import { clearPluginSecrets } from './credentials.js'
+import { clearPluginSecrets, readSourceCredential } from './credentials.js'
 import { BUILTIN_PLUGIN_IDS, BUILTIN_PLUGINS } from './builtin.js'
 import { createPluginContext, runWithTimeout } from './capabilities.js'
 import {
@@ -75,7 +76,21 @@ import {
   type SlotName,
 } from './pluginSlots.js'
 import * as store from './registry.js'
-import { declareSource, forgetSources, sourceView, type SourceRegistryView } from './sources.js'
+import {
+  runHostProviderText,
+  type HostProviderTextDeps,
+  type HostProviderTextOptions,
+  type HostProviderTextResult,
+} from './providerRun.js'
+import {
+  declareSource,
+  forgetSources,
+  selectedSource,
+  sourceRegistryRevision,
+  sourceView,
+  subscribeSourceRegistry,
+  type SourceRegistryView,
+} from './sources.js'
 import {
   decodeSignature,
   encodeSignature,
@@ -245,6 +260,21 @@ export type PluginEngine = {
   bypassEvents(): readonly BypassEvent[]
   /** 供应端点注册表视图：合并后的端点描述、能力矩阵与冲突记录 */
   sourceRegistry(): SourceRegistryView
+  /**
+   * 仅宿主可调：按显式 sourceId 从当前生效注册表取端点, 引擎读凭证并调 core 的 source:run 做一次文本生成。
+   * 不校验插件归属, 不默认选端点, 不经过 provider:run 限流; 插件上下文不暴露此入口。
+   */
+  hostProviderText(
+    sourceId: string,
+    payload: CoreTextGeneratePayload,
+    options?: HostProviderTextOptions
+  ): Promise<HostProviderTextResult>
+  /** 订阅供应端点注册表声明变化；返回退订函数，供宿主设置页与发送前复核 */
+  subscribeSourceRegistry(listener: () => void): () => void
+  /** 注册表当前版本；每次生效声明变化递增，供 useSyncExternalStore 作快照 */
+  sourceRegistryRevision(): number
+  /** 引擎启动恢复（含恢复激活中的插件）完成；无论恢复成功与否都会 resolve */
+  providersReady(): Promise<void>
   /** 插件设置表面：读描述、逐字段读值、写覆盖值与重置；供宿主设置页使用 */
   pluginSettings(pluginId: string): PluginSettingsFacade
   /** 已登记的全部 UI 槽位；宿主据此给每个登记项一个入口 */
@@ -341,6 +371,20 @@ export const installPluginEngine = (): PluginEngine => {
       )
     }
     return conflicts
+  }
+
+  /**
+   * 宿主侧按端点执行的依赖。
+   * 与插件执行共用 selectedSource、readSourceCredential 与 core.executeSource;
+   * 不带 callerId 与 sourceOwner, 因此宿主不受插件归属校验约束。
+   * 每次执行新签一张 source:run 票据, 凭证只在这一次执行里使用。
+   */
+  const hostProviderDeps: HostProviderTextDeps = {
+    selectedSource,
+    readCredential: (sourceId, baseUrl) =>
+      readSourceCredential(sourceId, baseUrl, sourceEndpointPolicy()),
+    execute: (request) =>
+      core.executeSource({ credential, ticket: issueTicket('source:run') }, request),
   }
 
   // 执行链路落在 capabilities.ts 与 providerRun.ts: 插件调 context.provider.run,
@@ -1611,6 +1655,15 @@ export const installPluginEngine = (): PluginEngine => {
     store.markBuiltinPlugin(id)
   }
 
+  /**
+   * 恢复完成信号: 恢复在内部异步进行, 宿主发送前与设置页据此等待, 避免刷新后过早判端点不存在。
+   * 恢复失败只记引擎日志, 信号同样 resolve, 调用方不会被永久挂起。
+   */
+  let resolveProvidersReady: () => void = () => undefined
+  const providersReady = new Promise<void>((resolve) => {
+    resolveProvidersReady = resolve
+  })
+
   engine = {
     version: CORE_VERSION,
     install,
@@ -1627,6 +1680,11 @@ export const installPluginEngine = (): PluginEngine => {
     engineLogs: () => engineLogs,
     bypassEvents: readBypassEvents,
     sourceRegistry: sourceView,
+    sourceRegistryRevision,
+    subscribeSourceRegistry,
+    providersReady: () => providersReady,
+    hostProviderText: (sourceId, payload, options) =>
+      runHostProviderText(hostProviderDeps, sourceId, payload, options),
     pluginSettings: pluginSettingsFacade,
     slots: () => slotEntries(),
     readSlot: (pluginId, slot, id) => {
@@ -1650,6 +1708,7 @@ export const installPluginEngine = (): PluginEngine => {
     .finally(() => {
       // 恢复提前失败时解除落盘抑制，避免后续操作一直不落盘
       restoring = false
+      resolveProvidersReady()
     })
   return engine
 }
@@ -1789,9 +1848,18 @@ export type {
   SlotModelResult,
   SlotName,
 } from './pluginSlots.js'
-/** 按端点执行：错误码、错误类型与结果形态 */
-export { PluginProviderRunError, PROVIDER_RUN_ERROR_CODES } from './providerRun.js'
+/** 按端点执行：错误码、错误类型与结果形态；宿主侧错误保留上游 HTTP 状态码 */
+export {
+  HOST_PROVIDER_ERROR_CODES,
+  HostProviderError,
+  PluginProviderRunError,
+  PROVIDER_RUN_ERROR_CODES,
+} from './providerRun.js'
 export type {
+  HostProviderErrorCode,
+  HostProviderTextDeps,
+  HostProviderTextOptions,
+  HostProviderTextResult,
   ProviderModelsResult,
   ProviderRunErrorCode,
   ProviderRunOptions,
@@ -1799,6 +1867,7 @@ export type {
   ProviderRunResult,
   ProviderStreamResult,
 } from './providerRun.js'
+export { sourceRegistryRevision, subscribeSourceRegistry } from './sources.js'
 export type {
   SourceCapabilityMatrix,
   SourceConflict,
