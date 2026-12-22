@@ -150,6 +150,54 @@
   background-color: var(--dsw-alias-state-error-primary);
 }
 
+/* 会话页头的插件动作 */
+.headerActions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* 挂在消息上的受限卡片: 标题、正文、可选动作, 不做自由布局 */
+.messageCards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.messageCard {
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--ds-radius-md);
+  background-color: var(--dsw-alias-bg-layer-2);
+}
+
+.messageCardTitle {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.messageCardText {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.messageCardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
 /* 消息底部的插件操作行 */
 .messageActions {
   display: inline-flex;

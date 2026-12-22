@@ -366,22 +366,25 @@ export const activate = (context) => {
 
 ### 注册插件 UI 槽位
 
-插件可以给宿主贡献一块自己的界面:清单申请能力 `ui:slot`,并用 `slots` 白名单逐个声明要登记的槽位,激活期用 `context.ui.registerSlot(descriptor)` 登记一份声明式描述。描述里的 `slot` 决定落点。本版开放十个槽位,按描述形态分两类:页面型(带区块模型,宿主渲染整页、设置里的一页或会话右栏的段落与标签)与位置型(不带区块,宿主渲染成工具条按钮、通知条、消息操作行或菜单项)。这是可选项:不登记就没有任何入口,插件不碰 `ui:slot` 时界面与现在没有区别。与设置表面同法,插件只交描述、不交控件,不写任何界面代码。
+插件可以给宿主贡献一块自己的界面:清单申请能力 `ui:slot`,并用 `slots` 白名单逐个声明要登记的槽位,激活期用 `context.ui.registerSlot(descriptor)` 登记一份声明式描述。描述里的 `slot` 决定落点。DeepSeek-Chat-Enhanced 本版开放十三个槽位。每个槽位在预设目录里有 kind (`add` 或 `dispatch`), scope (`root` 或 `session`) 与 replaceRisk。本轮不开放 replace。描述可带可选 `priority` 与 `when`。这是可选项:不登记就没有任何入口,插件不碰 `ui:slot` 时界面与现在没有区别。与设置表面同法,插件只交描述、不交控件,不写任何界面代码。
 
 可用槽位:
 
 | 槽位 | 类型 | 宿主落点 | 描述字段 |
 |:---:|:---:|:---:|:---:|
-| `nav.panel` | 页面型 | 侧边栏会话分组之上的导航行 + 主区整页 | `id`、`titleKey` 或 `title`、`iconKey`?、`order`?、`blocks` |
-| `conversation.tabs` | 页面型 | 会话视图标签栏里的一个标签 + 主区整页 | 同上 |
-| `settings.page` | 页面型 | 系统设置的「插件」分组里的一页 | 同上 |
-| `session.panel.section` | 页面型 | 会话视图可收起右栏里的一个带标题段落 | 同上 |
-| `nav.side` | 页面型 | 会话视图右栏标签栏里的一个可切换标签 | 同上 |
-| `composer.toolbar` | 位置型 | 输入框下方工具条里的一个按钮 | `id`、`labelKey` 或 `label`、`actionKey`、`order`? |
-| `composer.notice` | 位置型 | 输入框上方的一条通知条 | `id`、`tone`(`info`/`warning`/`error`)、`textKey` 或 `text`、`order`? |
-| `overlay.notice` | 位置型 | 右上角的全局面板通知栈(按插件分组) | `id`、`level`(取值同上)、`textKey` 或 `text`、`order`? |
-| `message.actions` | 位置型 | 助手消息底部的操作行 | `id`、`items`(1 到 8 个 `{ key, labelKey 或 label }`)、`order`? |
-| `menu.item` | 位置型 | 会话行与消息的右键菜单 | `id`、`target`(`message`/`session`)、`labelKey` 或 `label`、`actionKey`、`order`? |
+| `nav.panel` | 页面型, add, root | 侧边栏会话分组之上的导航行 + 主区整页 | `id`, `titleKey` 或 `title`, `iconKey`?, `order`?, `priority`?, `when`?, `blocks` |
+| `conversation.tabs` | 页面型, add, session | 会话视图标签栏里的一个标签 + 主区整页 | 同上 |
+| `settings.page` | 页面型, add, root | 系统设置的「插件」分组里的一页 | 同上 |
+| `session.panel.section` | 页面型, add, session | 会话视图可收起右栏里的一个带标题段落 | 同上 |
+| `nav.side` | 页面型, add, session | 会话视图右栏标签栏里的一个可切换标签 | 同上 |
+| `composer.toolbar` | 位置型, add, session | 输入框下方工具条, 左右分开渲染 | `id`, `labelKey` 或 `label`, `actionKey`, `side`?, `order`?, `priority`?, `when`? |
+| `composer.notice` | 位置型, add, session | 输入框上方的一条通知条 | `id`, `tone`(`info`/`warning`/`error`), `textKey` 或 `text`, `order`?, `priority`?, `when`? |
+| `overlay.notice` | 位置型, add, root | 右上角的全局面板通知栈(按插件分组) | `id`, `level`(取值同上), `textKey` 或 `text`, `order`?, `priority`?, `when`? |
+| `message.actions` | 派发型, dispatch, session | 按消息角色派发的操作行, `key` 缺省 `assistant` | `id`, `items`(1 到 8 个 `{ key, labelKey 或 label }`), `key`?, `order`?, `priority`?, `when`? |
+| `menu.item` | 位置型, add, session | 会话行与消息的右键菜单; `target=message` 覆盖用户与助手消息 | `id`, `target`(`message`/`session`), `labelKey` 或 `label`, `actionKey`, `order`?, `priority`?, `when`? |
+| `message.user-actions` | 位置型, add, session | 用户消息底部动作行 | `id`, `items`(形态同 `message.actions`), `order`?, `priority`?, `when`? |
+| `conversation.header.actions` | 位置型, add, session | 会话页头动作 | `id`, `labelKey` 或 `label`, `actionKey`, `order`?, `priority`?, `when`? |
+| `message.card` | 派发型, dispatch, session | 对应角色消息上的受限卡片 | `id`, `key`(`user`/`assistant`), `titleKey` 或 `title`, `textKey` 或 `text`, `items`?, `order`?, `priority`?, `when`? |
 
 页面型槽位选中后渲染该页面:`nav.panel`、`conversation.tabs` 与 `settings.page` 在主区整块渲染(设置里的插件页渲染在设置分组内),页面顶部是回到会话的面包屑;`session.panel.section` 与 `nav.side` 渲染在会话视图可收起的右栏,前者按 `order` 排成带标题的段落,后者以标签切换且不改主区与会话上下文,两者都没有登记时右栏不渲染;位置型槽位没有整页,只渲染一个按钮、一条通知或一项菜单,点击经 `context.ui.onSlotAction` 登记的处理器回调插件。
 

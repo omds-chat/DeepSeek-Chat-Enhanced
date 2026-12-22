@@ -6,6 +6,8 @@ import {
   subscribeSlotRegistry,
 } from '../dsc-plugin-engine/index.js'
 import { slotPanelItems, type SlotPanelItem } from './pluginViews.js'
+import { visibleSlotEntries } from './slotWhen.js'
+import { useSlotHostContext } from './useSlotHostContext.js'
 
 /**
  * 读出全部已登记的槽位, 作为侧边栏导航行与会话视图标签栏的条目。
@@ -14,10 +16,11 @@ import { slotPanelItems, type SlotPanelItem } from './pluginViews.js'
  */
 export const useSlotPanels = (): SlotPanelItem[] => {
   const t = useTranslate()
+  const context = useSlotHostContext()
   useSyncExternalStore(subscribeSlotRegistry, slotRegistryRevision)
   const engine = getPluginEngine()
   if (!engine) {
     return []
   }
-  return slotPanelItems(engine.slots(), engine.list(), t)
+  return slotPanelItems(visibleSlotEntries(engine.slots(), context), engine.list(), t)
 }

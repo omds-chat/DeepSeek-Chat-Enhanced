@@ -290,9 +290,10 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
             </button>
           </Tooltip>
         </div>
-        {/* 插件在工具条里登记的按钮; 与宿主的开关同一行, 点击经 ui:slot-action 回调 */}
-        <ComposerToolbar />
+        {/* 插件工具条左右分开渲染; 缺省 side 落在右侧, 点击经 ui:slot-action 回调 */}
+        <ComposerToolbar side="left" />
         <div className={styles.right}>
+          <ComposerToolbar side="right" />
           <VoiceButton
             status={voice.status}
             disabled={!voice.available}

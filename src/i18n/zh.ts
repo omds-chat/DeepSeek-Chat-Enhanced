@@ -592,6 +592,7 @@ export const zh = {
   settingDialogAsidePluginsOptionLabel: '插件',
   settingsPluginPageBack: '返回插件列表',
   composerPluginToolbarLabel: '插件工具',
+  conversationHeaderActionsLabel: '会话页头动作',
   overlayPluginNoticesLabel: '插件通知',
   panelNavLabel: '面板导航',
   conversationTabChat: '对话',

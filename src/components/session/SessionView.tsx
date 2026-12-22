@@ -6,6 +6,7 @@ import { ChatInput } from '../chatInput/ChatInput.js'
 import { MessageList } from '../messages/MessageList.js'
 import { ConversationTabs } from '../plugins/ConversationTabs.js'
 import { SessionPanel, SessionPanelToggle } from '../plugins/SessionPanel.js'
+import { ConversationHeaderActions } from '../plugins/SlotSurfaces.js'
 import { useSlotPanels } from '../plugins/useSlotPanels.js'
 import { BackToBottom } from './BackToBottom.js'
 import { MobileHeader } from './MobileHeader.js'
@@ -33,7 +34,7 @@ export const SessionView = ({
     <div className={styles.view}>
       {isMobile ? (
         <>
-          <MobileHeader title={title} />
+          <MobileHeader title={title} extra={<ConversationHeaderActions />} />
           {/* 会话视图标签栏属于会话自身的页头，不单独占一行主区 */}
           <ConversationTabs />
         </>
@@ -41,6 +42,7 @@ export const SessionView = ({
         <div className={clsx(styles.header, !hasTabs && styles.headerCompact)}>
           <div className={styles.titleRow}>
             <div className={styles.title}>{title}</div>
+            <ConversationHeaderActions />
             {/* 右栏开关: 没有插件登记右栏内容时自己退出, 页头与既有外观一致 */}
             <SessionPanelToggle />
           </div>

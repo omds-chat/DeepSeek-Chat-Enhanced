@@ -639,6 +639,7 @@ export const en = {
   settingDialogAsidePluginsOptionLabel: 'Plugins',
   settingsPluginPageBack: 'Back to plugin list',
   composerPluginToolbarLabel: 'Plugin tools',
+  conversationHeaderActionsLabel: 'Conversation header actions',
   overlayPluginNoticesLabel: 'Plugin notices',
   panelNavLabel: 'Panels',
   conversationTabChat: 'Chat',

@@ -8,12 +8,12 @@ import { getPluginEngine } from '../dsc-plugin-engine/index.js'
  */
 
 /**
- * 工具条按钮与右键菜单项: actionId 取登记描述里的 actionKey。
+ * 工具条按钮、页头动作与右键菜单项: actionId 取登记描述里的 actionKey。
  * itemKey 只在右键菜单项上出现, 值是该项所针对的消息 id 或会话 id, 插件据此知道操作对象。
  */
 export const dispatchActionRow = (
   row: { readonly pluginId: string; readonly id: string; readonly actionKey: string },
-  slot: 'composer.toolbar' | 'menu.item',
+  slot: 'composer.toolbar' | 'menu.item' | 'conversation.header.actions',
   itemKey?: string
 ): void => {
   getPluginEngine()?.dispatchSlotAction(row.pluginId, {
@@ -27,10 +27,11 @@ export const dispatchActionRow = (
 /** 消息操作行: actionId 取条目键, itemKey 带消息 id, 插件据此知道是哪条消息 */
 export const dispatchMessageAction = (
   row: { readonly pluginId: string; readonly id: string; readonly actionId: string },
-  messageId: string
+  messageId: string,
+  slot: 'message.actions' | 'message.user-actions' | 'message.card' = 'message.actions'
 ): void => {
   getPluginEngine()?.dispatchSlotAction(row.pluginId, {
-    slot: 'message.actions',
+    slot,
     id: row.id,
     actionId: row.actionId,
     itemKey: messageId,

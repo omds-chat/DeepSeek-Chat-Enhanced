@@ -9,8 +9,11 @@ import type { Translate } from './pluginPageText.js'
 import {
   composerNoticeRows,
   composerToolbarRows,
+  conversationHeaderActionRows,
   menuRows,
   messageActionRows,
+  messageCardRows,
+  messageUserActionRows,
   noticeText,
   overlayNoticeGroups,
   settingsPages,
@@ -52,6 +55,9 @@ test('空登记表下各投影返回空数组且不调用翻译', () => {
   assert.deepEqual(composerNoticeRows([], t), [])
   assert.deepEqual(overlayNoticeGroups([], [], t), [])
   assert.deepEqual(messageActionRows([], t), [])
+  assert.deepEqual(messageUserActionRows([], t), [])
+  assert.deepEqual(conversationHeaderActionRows([], t), [])
+  assert.deepEqual(messageCardRows([], t, 'assistant'), [])
   assert.deepEqual(menuRows([], 'message', t), [])
   assert.deepEqual(menuRows([], 'session', t), [])
   assert.deepEqual(calls, [])
@@ -253,6 +259,7 @@ test('composerToolbarRows：保持顺序，跳过错配描述，labelKey 优先�
       id: 'translate-action',
       actionKey: 'translate',
       label: 't:fixture.toolbar.translate',
+      side: 'right',
     },
     {
       key: 'dsc-beta/plain-action',
@@ -260,6 +267,7 @@ test('composerToolbarRows：保持顺序，跳过错配描述，labelKey 优先�
       id: 'plain-action',
       actionKey: 'plain',
       label: '纯文本按钮',
+      side: 'right',
     },
     {
       key: 'dsc-alpha/fallback-action',
@@ -267,6 +275,7 @@ test('composerToolbarRows：保持顺序，跳过错配描述，labelKey 优先�
       id: 'fallback-action',
       actionKey: 'fallback',
       label: 'fallback-action',
+      side: 'right',
     },
   ])
   assert.deepEqual(calls, [{ key: 'fixture.toolbar.translate', params: undefined }])
@@ -778,3 +787,124 @@ test('menuRows：按目标面过滤并保留顺序，解析标签、动作键与
   ])
   assert.deepEqual(sessionCalls, [{ key: 'fixture.menu.sessionKey', params: undefined }])
 })
+
+test('messageActionRows 按角色派发, 缺省 key 只出现在助手消息', () => {
+  const t = createTranslator([])
+  const entries: readonly SlotEntry[] = [
+    {
+      pluginId: 'dsc-alpha',
+      slot: 'message.actions',
+      id: 'legacy',
+      descriptor: {
+        slot: 'message.actions',
+        id: 'legacy',
+        items: [{ key: 'copy', label: 'Copy' }],
+      },
+    },
+    {
+      pluginId: 'dsc-beta',
+      slot: 'message.actions',
+      id: 'user-only',
+      descriptor: {
+        slot: 'message.actions',
+        id: 'user-only',
+        key: 'user',
+        items: [{ key: 'edit', label: 'Edit' }],
+      },
+    },
+  ]
+  assert.deepEqual(
+    messageActionRows(entries, t, 'assistant').map((row) => row.actionId),
+    ['copy']
+  )
+  assert.deepEqual(
+    messageActionRows(entries, t, 'user').map((row) => row.actionId),
+    ['edit']
+  )
+})
+
+test('composerToolbarRows 按 side 分流, 缺省 right', () => {
+  const t = createTranslator([])
+  const entries: readonly SlotEntry[] = [
+    {
+      pluginId: 'dsc-alpha',
+      slot: 'composer.toolbar',
+      id: 'left-tool',
+      descriptor: {
+        slot: 'composer.toolbar',
+        id: 'left-tool',
+        label: 'Left',
+        actionKey: 'left',
+        side: 'left',
+      },
+    },
+    {
+      pluginId: 'dsc-alpha',
+      slot: 'composer.toolbar',
+      id: 'default-tool',
+      descriptor: {
+        slot: 'composer.toolbar',
+        id: 'default-tool',
+        label: 'Default',
+        actionKey: 'default',
+      },
+    },
+  ]
+  assert.deepEqual(
+    composerToolbarRows(entries, t, undefined, 'left').map((row) => row.id),
+    ['left-tool']
+  )
+  assert.deepEqual(
+    composerToolbarRows(entries, t, undefined, 'right').map((row) => row.id),
+    ['default-tool']
+  )
+})
+
+test('新槽位投影与 when 过滤', () => {
+  const t = createTranslator([])
+  const entries: readonly SlotEntry[] = [
+    {
+      pluginId: 'dsc-alpha',
+      slot: 'message.user-actions',
+      id: 'user-tools',
+      descriptor: {
+        slot: 'message.user-actions',
+        id: 'user-tools',
+        items: [{ key: 'cite', label: 'Cite' }],
+      },
+    },
+    {
+      pluginId: 'dsc-alpha',
+      slot: 'conversation.header.actions',
+      id: 'export',
+      descriptor: {
+        slot: 'conversation.header.actions',
+        id: 'export',
+        label: 'Export',
+        actionKey: 'export',
+        when: 'idle',
+      },
+    },
+    {
+      pluginId: 'dsc-alpha',
+      slot: 'message.card',
+      id: 'note',
+      descriptor: {
+        slot: 'message.card',
+        id: 'note',
+        key: 'assistant',
+        title: 'Note',
+        text: 'Body',
+        items: [{ key: 'open', label: 'Open' }],
+      },
+    },
+  ]
+  const idle = { hasSession: true, generating: false }
+  const generating = { hasSession: true, generating: true }
+  assert.equal(messageUserActionRows(entries, t, idle)[0]?.actionId, 'cite')
+  assert.equal(conversationHeaderActionRows(entries, t, idle)[0]?.id, 'export')
+  assert.deepEqual(conversationHeaderActionRows(entries, t, generating), [])
+  assert.equal(messageCardRows(entries, t, 'assistant', idle)[0]?.title, 'Note')
+  assert.deepEqual(messageCardRows(entries, t, 'user', idle), [])
+})
+

@@ -19,6 +19,13 @@ import {
 } from './BranchSwitcher.js'
 import { MessageFile } from './MessageFile.js'
 import { CopyButton } from './CopyButton.js'
+import { ContextMenu, useContextMenu } from '../base/ContextMenu.js'
+import { usePluginMenuItems } from '../plugins/pluginContextMenu.js'
+import { MessageActionRowButtons, MessagePluginCards } from '../plugins/SlotSurfaces.js'
+import { useRefreshableSlotEntries } from '../plugins/useRefreshableSlotEntries.js'
+import { useSlotHostContext } from '../plugins/useSlotHostContext.js'
+import { messageActionRows, messageUserActionRows } from '../plugins/slotProjection.js'
+import { copyText as copyToClipboard } from '../../utils/clipboard.js'
 import styles from './UserMessage.module.css'
 
 export const UserMessage = memo(function UserMessage({
@@ -48,6 +55,15 @@ export const UserMessage = memo(function UserMessage({
   const sendingRef = useRef(false)
   const isMobile = useIsMobile()
   const canSend = !busy && (draft.trim() !== '' || message.files.length > 0)
+  const entries = useRefreshableSlotEntries(['message.actions', 'message.user-actions'])
+  const slotContext = useSlotHostContext({ messageRole: 'user', isLastMessage: isLast })
+  const pluginDispatchRows = messageActionRows(entries, t, 'user', slotContext)
+  const pluginUserActionRows = messageUserActionRows(entries, t, slotContext)
+  const pluginMenuItems = usePluginMenuItems('message', message.id, {
+    messageRole: 'user',
+    isLastMessage: isLast,
+  })
+  const contextMenu = useContextMenu()
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current
@@ -81,7 +97,10 @@ export const UserMessage = memo(function UserMessage({
   }
 
   return (
-    <div className={clsx(styles.container, isFirst && styles.isFirst)}>
+    <div
+      className={clsx(styles.container, isFirst && styles.isFirst)}
+      onContextMenu={editing ? undefined : contextMenu.open}
+    >
       {message.files.length > 0 ? (
         <div
           className={clsx(
@@ -141,6 +160,7 @@ export const UserMessage = memo(function UserMessage({
       ) : (
         <>
           {message.content ? <div className={styles.bubble}>{message.content}</div> : null}
+          <MessagePluginCards messageId={message.id} role="user" isLast={isLast} />
           <div className={styles.bottom}>
             <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
               {message.content ? <CopyButton text={message.content} /> : null}
@@ -154,11 +174,45 @@ export const UserMessage = memo(function UserMessage({
                   setEditing(true)
                 }}
               />
+              {pluginDispatchRows.length > 0 ? (
+                <MessageActionRowButtons messageId={message.id} rows={pluginDispatchRows} />
+              ) : null}
+              {pluginUserActionRows.length > 0 ? (
+                <MessageActionRowButtons
+                  messageId={message.id}
+                  rows={pluginUserActionRows}
+                  slot="message.user-actions"
+                />
+              ) : null}
             </div>
             <BranchSwitcher versions={versions} disabled={busy} onSelect={onSelectVersion} />
           </div>
         </>
       )}
+      {contextMenu.point ? (
+        <ContextMenu
+          point={contextMenu.point}
+          items={[
+            ...(message.content
+              ? [
+                  {
+                    key: 'copy',
+                    label: t('copy'),
+                    onSelect: () => {
+                      void copyToClipboard(message.content).then((ok) => {
+                        if (!ok) {
+                          showToast({ key: 'copyFailed' })
+                        }
+                      })
+                    },
+                  },
+                ]
+              : []),
+            ...pluginMenuItems,
+          ]}
+          onClose={contextMenu.close}
+        />
+      ) : null}
     </div>
   )
 })

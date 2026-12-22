@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { Button } from '../base/Button.js'
 import { useSlotRegistry } from './useSlotRegistry.js'
+import { useSlotHostContext } from './useSlotHostContext.js'
 import { settingsPages } from './slotProjection.js'
 import { PluginPageBlocks, useSlotPageModel } from './PluginPageBlocks.js'
 import type { SlotPageRef } from './pluginViewState.js'
@@ -61,7 +62,8 @@ const SettingsPluginPage = ({
 export const SettingsPluginPages = () => {
   const t = useTranslate()
   const { entries, plugins } = useSlotRegistry()
-  const pages = settingsPages(entries, plugins, t)
+  const context = useSlotHostContext()
+  const pages = settingsPages(entries, plugins, t, context)
   const [selected, setSelected] = useState<string | null>(null)
   if (pages.length === 0) {
     return null

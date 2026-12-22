@@ -31,8 +31,9 @@ import {
 } from './BranchSwitcher.js'
 import { ContextMenu, useContextMenu } from '../base/ContextMenu.js'
 import { usePluginMenuItems } from '../plugins/pluginContextMenu.js'
-import { MessageActionRowButtons } from '../plugins/SlotSurfaces.js'
-import { useSlotRegistry } from '../plugins/useSlotRegistry.js'
+import { MessageActionRowButtons, MessagePluginCards } from '../plugins/SlotSurfaces.js'
+import { useRefreshableSlotEntries } from '../plugins/useRefreshableSlotEntries.js'
+import { useSlotHostContext } from '../plugins/useSlotHostContext.js'
 import { messageActionRows } from '../plugins/slotProjection.js'
 import styles from './AssistantMessage.module.css'
 
@@ -70,9 +71,13 @@ export const AssistantMessage = memo(function AssistantMessage({
   const summaryEntry = `${message.id}-summary`
   const summaryOpen = isSearchPanelOpen(panelEntry, summaryEntry)
   // 插件登记的消息操作行按钮与右键菜单项; 载荷的 itemKey 带消息 id
-  const { entries } = useSlotRegistry()
-  const pluginActionRows = messageActionRows(entries, t)
-  const pluginMenuItems = usePluginMenuItems('message', message.id)
+  const entries = useRefreshableSlotEntries(['message.actions'])
+  const slotContext = useSlotHostContext({ messageRole: 'assistant', isLastMessage: isLast })
+  const pluginActionRows = messageActionRows(entries, t, 'assistant', slotContext)
+  const pluginMenuItems = usePluginMenuItems('message', message.id, {
+    messageRole: 'assistant',
+    isLastMessage: isLast,
+  })
   const contextMenu = useContextMenu()
   return (
     <div className={styles.message} onContextMenu={contextMenu.open}>
@@ -142,6 +147,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           </span>
         </div>
       ) : null}
+      <MessagePluginCards messageId={message.id} role="assistant" isLast={isLast} />
       {!streaming && !refused && view.searchResults.length > 0 ? (
         <button
           type="button"

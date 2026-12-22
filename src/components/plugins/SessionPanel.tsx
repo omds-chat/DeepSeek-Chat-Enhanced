@@ -8,6 +8,8 @@ import { titledText } from './pluginPageText.js'
 import { sessionPanelSectionItems, sessionSideTabItems, type SlotPanelItem } from './pluginViews.js'
 import { SlotIcon } from './slotIcons.js'
 import { useSlotRegistry } from './useSlotRegistry.js'
+import { useSlotHostContext } from './useSlotHostContext.js'
+import { visibleSlotEntries } from './slotWhen.js'
 import {
   SESSION_PANEL_SECTIONS_TAB,
   selectSessionPanelTab,
@@ -73,10 +75,12 @@ export const SessionPanel = () => {
   const t = useTranslate()
   const isMobile = useIsMobile()
   const { entries, plugins } = useSlotRegistry()
+  const context = useSlotHostContext()
+  const visible = visibleSlotEntries(entries, context)
   const collapsed = useSessionPanel((state) => state.collapsed)
   const activeTab = useSessionPanel((state) => state.activeTab)
-  const sections = sessionPanelSectionItems(entries, plugins, t)
-  const sideTabs = sessionSideTabItems(entries, plugins, t)
+  const sections = sessionPanelSectionItems(visible, plugins, t)
+  const sideTabs = sessionSideTabItems(visible, plugins, t)
   // 窄屏没有右栏的位置: 不渲染也不占宽, 会话页保持既有版面
   if (isMobile || collapsed || (sections.length === 0 && sideTabs.length === 0)) {
     return null
@@ -146,10 +150,12 @@ export const SessionPanelToggle = () => {
   const t = useTranslate()
   const isMobile = useIsMobile()
   const { entries, plugins } = useSlotRegistry()
+  const context = useSlotHostContext()
+  const visible = visibleSlotEntries(entries, context)
   const collapsed = useSessionPanel((state) => state.collapsed)
   const hasContent =
-    sessionPanelSectionItems(entries, plugins, t).length > 0 ||
-    sessionSideTabItems(entries, plugins, t).length > 0
+    sessionPanelSectionItems(visible, plugins, t).length > 0 ||
+    sessionSideTabItems(visible, plugins, t).length > 0
   if (isMobile || !hasContent) {
     return null
   }

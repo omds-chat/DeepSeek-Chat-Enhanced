@@ -1,19 +1,26 @@
 import { useTranslate } from '../../i18n/index.js'
 import type { NoticeLevel } from '../dsc-plugin-engine/index.js'
 import { useSlotRegistry } from './useSlotRegistry.js'
+import { useRefreshableSlotEntries } from './useRefreshableSlotEntries.js'
+import { useSlotHostContext } from './useSlotHostContext.js'
 import {
   composerNoticeRows,
   composerToolbarRows,
+  conversationHeaderActionRows,
+  messageCardRows,
   overlayNoticeGroups,
+  type MessageCardRow,
 } from './slotProjection.js'
 import { dispatchActionRow, dispatchMessageAction } from './slotActions.js'
+import type { MessageDispatchKey } from '../dsc-plugin-engine/index.js'
 import styles from './PluginSlots.module.css'
 
 /**
- * 输入区与全局面板的三个非页面型槽位渲染:
+ * 输入区与全局面板的非页面型槽位渲染:
  * composer.notice 是输入框上方的通知条(颜色随 tone), composer.toolbar 是输入框下方工具条里的按钮,
  * overlay.notice 是右上角的通知栈(按插件分组, 同一插件的多条通知合成一张卡片)。
- * 三者都只读登记表并订阅它的变更, 没有登记时整块不渲染; 按钮点击经 ui:slot-action 回调插件。
+ * 会话页头动作与消息卡片也在这里渲染. 没有登记或 when 不命中时整块不渲染;
+ * 按钮点击经 ui:slot-action 回调插件.
  */
 
 /** 通知强度到样式类; 三个槽位共用同一套颜色语义 */
@@ -23,8 +30,9 @@ const levelClass = (level: NoticeLevel): string =>
 /** 输入框上方的通知条; 一条登记一项 */
 export const ComposerNotices = () => {
   const t = useTranslate()
-  const { entries } = useSlotRegistry()
-  const rows = composerNoticeRows(entries, t)
+  const entries = useRefreshableSlotEntries(['composer.notice'])
+  const context = useSlotHostContext()
+  const rows = composerNoticeRows(entries, t, context)
   if (rows.length === 0) {
     return null
   }
@@ -39,11 +47,12 @@ export const ComposerNotices = () => {
   )
 }
 
-/** 输入框下方工具条里的插件按钮; 与宿主的开关同排 */
-export const ComposerToolbar = () => {
+/** 输入框下方工具条里的插件按钮; 左右分开渲染, 缺省 side 落在右侧 */
+export const ComposerToolbar = ({ side }: { side: 'left' | 'right' }) => {
   const t = useTranslate()
-  const { entries } = useSlotRegistry()
-  const rows = composerToolbarRows(entries, t)
+  const entries = useRefreshableSlotEntries(['composer.toolbar'])
+  const context = useSlotHostContext()
+  const rows = composerToolbarRows(entries, t, context, side)
   if (rows.length === 0) {
     return null
   }
@@ -64,11 +73,39 @@ export const ComposerToolbar = () => {
   )
 }
 
+/** 会话页头的插件动作按钮 */
+export const ConversationHeaderActions = () => {
+  const t = useTranslate()
+  const entries = useRefreshableSlotEntries(['conversation.header.actions'])
+  const context = useSlotHostContext()
+  const rows = conversationHeaderActionRows(entries, t, context)
+  if (rows.length === 0) {
+    return null
+  }
+  return (
+    <div className={styles.headerActions} role="group" aria-label={t('conversationHeaderActionsLabel')}>
+      {rows.map((row) => (
+        <button
+          key={row.key}
+          type="button"
+          className={styles.toolbarButton}
+          title={row.label}
+          onClick={() => dispatchActionRow(row, 'conversation.header.actions')}
+        >
+          <span className={styles.toolbarLabel}>{row.label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** 全局面板通知栈; 按插件分组, 每组一张悬浮卡片 */
 export const PluginNoticeStack = () => {
   const t = useTranslate()
-  const { entries, plugins } = useSlotRegistry()
-  const groups = overlayNoticeGroups(entries, plugins, t)
+  const { plugins } = useSlotRegistry()
+  const entries = useRefreshableSlotEntries(['overlay.notice'])
+  const context = useSlotHostContext()
+  const groups = overlayNoticeGroups(entries, plugins, t, context)
   if (groups.length === 0) {
     return null
   }
@@ -100,13 +137,15 @@ export const PluginNoticeStack = () => {
   )
 }
 
-/** 消息底部的插件操作行; 每条消息都渲染同一组按钮, itemKey 带消息 id */
+/** 消息底部的插件操作行; itemKey 带消息 id */
 export const MessageActionRowButtons = ({
   messageId,
   rows,
+  slot = 'message.actions',
 }: {
   messageId: string
   rows: readonly { key: string; pluginId: string; id: string; actionId: string; label: string }[]
+  slot?: 'message.actions' | 'message.user-actions' | 'message.card'
 }) => (
   <>
     {rows.map((row) => (
@@ -114,10 +153,54 @@ export const MessageActionRowButtons = ({
         key={row.key}
         type="button"
         className={styles.messageActionButton}
-        onClick={() => dispatchMessageAction(row, messageId)}
+        onClick={() => dispatchMessageAction(row, messageId, slot)}
       >
         {row.label}
       </button>
     ))}
   </>
+)
+
+/** 挂在对应角色消息上的受限卡片: 标题、正文、可选动作 */
+export const MessagePluginCards = ({
+  messageId,
+  role,
+  isLast,
+}: {
+  messageId: string
+  role: MessageDispatchKey
+  isLast: boolean
+}) => {
+  const t = useTranslate()
+  const entries = useRefreshableSlotEntries(['message.card'])
+  const context = useSlotHostContext({ messageRole: role, isLastMessage: isLast })
+  const cards = messageCardRows(entries, t, role, context)
+  if (cards.length === 0) {
+    return null
+  }
+  return (
+    <div className={styles.messageCards}>
+      {cards.map((card) => (
+        <MessagePluginCard key={card.key} messageId={messageId} card={card} />
+      ))}
+    </div>
+  )
+}
+
+const MessagePluginCard = ({
+  messageId,
+  card,
+}: {
+  messageId: string
+  card: MessageCardRow
+}) => (
+  <div className={styles.messageCard}>
+    <div className={styles.messageCardTitle}>{card.title}</div>
+    {card.text === '' ? null : <div className={styles.messageCardText}>{card.text}</div>}
+    {card.actions.length === 0 ? null : (
+      <div className={styles.messageCardActions}>
+        <MessageActionRowButtons messageId={messageId} rows={card.actions} slot="message.card" />
+      </div>
+    )}
+  </div>
 )

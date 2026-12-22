@@ -67,6 +67,7 @@ import {
 import { SettingsPluginPages } from '../plugins/SettingsPluginPages.js'
 import { settingsPages } from '../plugins/slotProjection.js'
 import { useSlotRegistry } from '../plugins/useSlotRegistry.js'
+import { useSlotHostContext } from '../plugins/useSlotHostContext.js'
 import { selectPanel } from '../plugins/pluginViewState.js'
 import { getPluginEngine, type PluginEngine } from '../dsc-plugin-engine/index.js'
 import {
@@ -103,7 +104,8 @@ export const SettingsPage = ({
   const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
   // 插件分组的出现与否跟着登记表走: 插件激活时登记、停用或卸载时撤销
   const { entries, plugins } = useSlotRegistry()
-  const pluginSectionVisible = settingsPages(entries, plugins, t).length > 0
+  const slotContext = useSlotHostContext()
+  const pluginSectionVisible = settingsPages(entries, plugins, t, slotContext).length > 0
   const sections = pluginSectionVisible ? [...baseSections, PLUGIN_SECTION] : baseSections
   const contentRef = useRef<HTMLDivElement>(null)
   // 插件在设置页停留期间被停用或卸载时, 分组整块消失, 选中态回落到通用设置
