@@ -295,6 +295,30 @@ export const en = {
     'This preferences file version is not supported, or the file was exported by a newer version.',
   preferencesImportErrorContent: 'The preferences content is invalid; the file was not applied.',
   preferencesListSeparator: ', ',
+  fullBackupExportLabel: 'Export full backup (no secrets)',
+  fullBackupExportDescription:
+    'Packages all chat history with local images, user preferences, host non-secret settings, installed plugins with their code, plugin data and settings, and humanize assets. The API Key and provider endpoint credentials are neither read nor included.',
+  fullBackupExportFailed: 'Export failed: {message}',
+  fullBackupImportLabel: 'Import full backup',
+  fullBackupImportDescription:
+    'Choose a full backup ZIP exported by this app to restore chats, preferences, host settings, installed plugins, plugin data and settings, and humanize assets. The whole file is validated in chunks first; nothing is overwritten until you confirm, and validation failures leave local data untouched. The API Key and provider endpoint credentials are not included. Only import backups from a trusted source: plugin code is restored with the installed list, and restored plugins and assets load after you refresh the page.',
+  fullBackupImportAction: 'Choose file',
+  fullBackupImportConfirm: 'Import',
+  fullBackupImportChecking: 'Validating {processed} / {total}',
+  fullBackupImportConfirmDescription:
+    'Validation passed: {plugins} plugins, {data} plugin data entries, {settings} plugin settings{assets}. Confirming will overwrite current data.',
+  fullBackupImportSummaryAssets: ', including humanize assets',
+  fullBackupImportSuccess:
+    'Full backup imported. Chats and preferences are active; refresh the page to load restored plugins and humanize assets.',
+  fullBackupImportFailed: 'Full import failed. Existing data was rolled back; please try again.',
+  fullBackupImportRollbackFailed:
+    'Full import failed and some data could not be rolled back. Refresh the page and check your data.',
+  fullBackupImportErrorFormat: 'This is not a valid full backup file, or the archive is corrupted.',
+  fullBackupImportErrorVersion:
+    'This full backup version is not supported or was exported by a newer version.',
+  fullBackupImportErrorSize: 'The full backup exceeds the accepted size limit.',
+  fullBackupImportErrorContent:
+    'Full backup validation failed; existing data was not modified.',
   deleteAllSessions: 'Delete all chats',
   deleteAllSessionsModalTitle: 'Once deleted, all chats will be cleared and cannot be recovered.',
   historyDeleted: 'Successfully deleted.',

@@ -270,6 +270,27 @@ export const zh = {
   preferencesImportErrorVersion: '不支持该偏好文件版本，或文件由更新版本导出',
   preferencesImportErrorContent: '偏好内容无效，文件未被应用',
   preferencesListSeparator: '、',
+  fullBackupExportLabel: '完整导出（不含密钥）',
+  fullBackupExportDescription:
+    '打包全部历史对话与本地图片、用户偏好、宿主非密钥配置、已安装插件清单与代码、插件数据与设置、人性化资产。API Key 与供应端点凭据不读取、不进包。',
+  fullBackupExportFailed: '导出失败：{message}',
+  fullBackupImportLabel: '完整导入',
+  fullBackupImportDescription:
+    '选择本应用导出的完整备份 ZIP 恢复聊天、偏好、宿主配置、已安装插件、插件数据与设置及人性化资产。文件先分块校验全部内容，确认后才覆盖现有数据；校验失败不会修改本地数据。不包含 API Key 与供应端点凭据；只导入可信来源的备份，其中的插件代码会随清单恢复，恢复的插件与资产在刷新页面后加载。',
+  fullBackupImportAction: '选择文件',
+  fullBackupImportConfirm: '确认导入',
+  fullBackupImportChecking: '正在校验 {processed} / {total}',
+  fullBackupImportConfirmDescription:
+    '校验通过：{plugins} 个插件、{data} 份插件数据、{settings} 份插件设置{assets}。确认后将覆盖当前数据。',
+  fullBackupImportSummaryAssets: '，含人性化资产',
+  fullBackupImportSuccess:
+    '完整备份已导入；聊天与偏好已生效，刷新页面后插件与人性化资产生效。',
+  fullBackupImportFailed: '完整导入失败，已尝试回滚现有数据，请重试。',
+  fullBackupImportRollbackFailed: '完整导入失败，且部分数据回滚失败，请刷新页面检查数据。',
+  fullBackupImportErrorFormat: '这不是有效的完整备份文件，或压缩包已损坏。',
+  fullBackupImportErrorVersion: '不支持该完整备份版本，或文件由更新版本导出。',
+  fullBackupImportErrorSize: '完整备份超过可接受的大小限制。',
+  fullBackupImportErrorContent: '完整备份内容校验失败，现有数据未被修改。',
   deleteAllSessions: '删除所有对话',
   deleteAllSessionsModalTitle: '删除后，所有对话都将被清空且无法找回',
   historyDeleted: '删除成功',

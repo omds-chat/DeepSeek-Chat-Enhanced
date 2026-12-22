@@ -123,7 +123,7 @@ const readRevisions = (value: unknown): ManifestRevisions | undefined => {
 }
 
 /** 收敛一条存储记录；字段不合法时返回 null，由调用方丢弃该条 */
-const readStoredRecord = (value: unknown): StoredPluginRecord | null => {
+export const readStoredRecord = (value: unknown): StoredPluginRecord | null => {
   if (!isRecord(value)) {
     return null
   }

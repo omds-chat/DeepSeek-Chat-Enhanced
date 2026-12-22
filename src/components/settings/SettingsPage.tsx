@@ -43,6 +43,14 @@ import {
   type PreferencesParseError,
   type PreferencesSnapshot,
 } from '../../services/preferences.js'
+import {
+  FullBackupApplyError,
+  FullBackupError,
+  applyFullBackup,
+  exportFullBackup,
+  inspectFullBackup,
+  type ParsedFullBackup,
+} from '../../services/fullBackup.js'
 import { useTranslate, type TranslationKey, type TranslationMessage } from '../../i18n/index.js'
 import {
   clearAllPluginData,
@@ -91,8 +99,10 @@ export const SettingsPage = ({
   const section = useSettingsDialog((state) => state.section)
   const historyImport = useHistoryImport()
   const historyDelete = useHistoryDelete()
+  const fullBackupImport = useFullBackupImport()
   const replacingHistory = useChatStore((state) => state.importingHistory)
-  const historyBusy = historyImport.busy || historyDelete.busy || replacingHistory
+  const historyBusy =
+    historyImport.busy || historyDelete.busy || replacingHistory || fullBackupImport.busy
   // 插件分组的出现与否跟着登记表走: 插件激活时登记、停用或卸载时撤销
   const { entries, plugins } = useSlotRegistry()
   const slotContext = useSlotHostContext()
@@ -166,6 +176,8 @@ export const SettingsPage = ({
             <SettingsPluginPages />
           ) : (
             <>
+              <FullBackupExport disabled={historyBusy} />
+              <FullBackupImport state={fullBackupImport} disabled={historyBusy} />
               <ImportHistory historyImport={historyImport} disabled={historyBusy} />
               <ExportHistory disabled={historyBusy} />
               <PreferencesExport disabled={historyBusy} />
@@ -181,6 +193,7 @@ export const SettingsPage = ({
 }
 
 const baseSections: { value: SettingsSection; label: TranslationKey; icon: ReactNode }[] = [
+  { value: 'model', label: 'settingDialogAsideModelOptionLabel', icon: <IconLinkOutline16 /> },
   {
     value: 'general',
     label: 'settingDialogAsideGeneralOptionLabel',
@@ -193,7 +206,6 @@ const baseSections: { value: SettingsSection; label: TranslationKey; icon: React
 const PLUGIN_SECTION: { value: SettingsSection; label: TranslationKey; icon: ReactNode } = {
   value: 'plugins',
   label: 'settingDialogAsidePluginsOptionLabel',
-  { value: 'model', label: 'settingDialogAsideModelOptionLabel', icon: <IconLinkOutline16 /> },
   icon: <IconPluginOutline16 />,
 }
 
@@ -790,6 +802,247 @@ const ImportHistory = ({
                 {progress.processed} / {progress.total}
               </span>
             </div>
+          )}
+        </>
+      }
+    />
+  )
+}
+
+const fullBackupErrorKey = (error: unknown): TranslationKey => {
+  if (error instanceof FullBackupError) {
+    switch (error.code) {
+      case 'version-too-new':
+      case 'unsupported-version':
+        return 'fullBackupImportErrorVersion'
+      case 'too-large':
+        return 'fullBackupImportErrorSize'
+      case 'invalid-archive':
+      case 'invalid-format':
+        return 'fullBackupImportErrorFormat'
+      default:
+        return 'fullBackupImportErrorContent'
+    }
+  }
+  return 'fullBackupImportErrorContent'
+}
+
+const FullBackupExport = ({ disabled }: { disabled: boolean }) => {
+  const t = useTranslate()
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState<Status>(null)
+
+  const onExport = async () => {
+    if (busy) {
+      return
+    }
+    setBusy(true)
+    setStatus(null)
+    try {
+      const { name, blob } = await exportFullBackup()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = name
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch (error) {
+      setStatus(errorStatus('fullBackupExportFailed', error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <SettingCell
+      label={t('fullBackupExportLabel')}
+      description={t('fullBackupExportDescription')}
+      status={status}
+      action={
+        <Button
+          variant="outlined"
+          size="m"
+          className={styles.cellButton}
+          disabled={disabled || busy}
+          onClick={() => void onExport()}
+        >
+          <IconDownloadOutline16 />
+          {t('exportAllDownload')}
+        </Button>
+      }
+    />
+  )
+}
+
+const useFullBackupImport = () => {
+  const [pending, setPending] = useState<{ parsed: ParsedFullBackup } | null>(null)
+  const [status, setStatus] = useState<Status>(null)
+  const [reading, setReading] = useState(false)
+  const [applying, setApplying] = useState(false)
+  const [progress, setProgress] = useState<{ processed: number; total: number } | null>(null)
+  const readingRef = useRef(false)
+  const applyingRef = useRef(false)
+  const confirmTimer = useRef(0)
+
+  useEffect(() => () => window.clearTimeout(confirmTimer.current), [])
+
+  const choose = async (file: File) => {
+    if (readingRef.current || applyingRef.current) {
+      return
+    }
+    readingRef.current = true
+    window.clearTimeout(confirmTimer.current)
+    setPending(null)
+    setStatus(null)
+    setReading(true)
+    setProgress(null)
+    try {
+      const parsed = await inspectFullBackup(file, {
+        onProgress: (processed, total) => setProgress({ processed, total }),
+      })
+      setPending({ parsed })
+      confirmTimer.current = window.setTimeout(() => setPending(null), CONFIRM_MS)
+    } catch (error) {
+      setStatus({ key: fullBackupErrorKey(error), error: true })
+    } finally {
+      readingRef.current = false
+      setReading(false)
+      setProgress(null)
+    }
+  }
+
+  const cancel = () => {
+    window.clearTimeout(confirmTimer.current)
+    setPending(null)
+  }
+
+  const confirm = async () => {
+    if (!pending || applyingRef.current) {
+      return
+    }
+    window.clearTimeout(confirmTimer.current)
+    applyingRef.current = true
+    setApplying(true)
+    setStatus(null)
+    try {
+      await applyFullBackup(pending.parsed)
+      setPending(null)
+      setStatus({ key: 'fullBackupImportSuccess' })
+    } catch (error) {
+      setPending(null)
+      setStatus({
+        key:
+          error instanceof FullBackupApplyError && error.rollbackFailed
+            ? 'fullBackupImportRollbackFailed'
+            : 'fullBackupImportFailed',
+        error: true,
+      })
+    } finally {
+      applyingRef.current = false
+      setApplying(false)
+    }
+  }
+
+  return {
+    pending,
+    status,
+    reading,
+    applying,
+    busy: reading || applying,
+    progress,
+    choose,
+    cancel,
+    confirm,
+  }
+}
+
+const FullBackupImport = ({
+  state,
+  disabled,
+}: {
+  state: ReturnType<typeof useFullBackupImport>
+  disabled: boolean
+}) => {
+  const t = useTranslate()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const { pending, status, reading, applying, progress, choose, cancel, confirm } = state
+  const summary = pending?.parsed.manifest.summary
+  const description =
+    pending !== null && summary !== undefined
+      ? t('fullBackupImportConfirmDescription', {
+          plugins: summary.pluginCount,
+          data: summary.pluginDataCount,
+          settings: summary.pluginSettingsCount,
+          assets: summary.humanizeAssets ? t('fullBackupImportSummaryAssets') : '',
+        })
+      : reading
+        ? t('fullBackupImportChecking', {
+            processed: progress?.processed ?? 0,
+            total: progress?.total ?? 0,
+          })
+        : t('fullBackupImportDescription')
+
+  return (
+    <SettingCell
+      className={reading || applying ? styles.importing : undefined}
+      label={t('fullBackupImportLabel')}
+      description={description}
+      status={status}
+      action={
+        <>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".zip,application/zip"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) {
+                void choose(file)
+              }
+            }}
+          />
+          {pending !== null ? (
+            <>
+              <Button
+                variant="outlined"
+                size="m"
+                className={styles.cellButton}
+                disabled={applying}
+                onClick={cancel}
+              >
+                {t('cancel')}
+              </Button>
+              <Button
+                variant="dangerOutlined"
+                size="m"
+                className={styles.cellButton}
+                disabled={applying}
+                onClick={() => void confirm()}
+              >
+                {t('fullBackupImportConfirm')}
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="outlined"
+              size="m"
+              className={clsx(styles.cellButton, styles.uploadButton)}
+              aria-busy={reading}
+              aria-label={reading ? t('fullBackupImportLabel') : undefined}
+              disabled={disabled || reading || applying}
+              onClick={() => inputRef.current?.click()}
+            >
+              {reading ? (
+                <IconLoadingOutline16 />
+              ) : (
+                <>
+                  <IconUploadOutline14 />
+                  {t('fullBackupImportAction')}
+                </>
+              )}
+            </Button>
           )}
         </>
       }
