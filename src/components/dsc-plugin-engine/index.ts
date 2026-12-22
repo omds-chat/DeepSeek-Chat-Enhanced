@@ -94,7 +94,10 @@ import type {
 } from './pluginDocuments.js'
 import * as store from './registry.js'
 import {
+  runHostProviderModels,
   runHostProviderText,
+  type HostProviderModelsOptions,
+  type HostProviderModelsResult,
   type HostProviderTextDeps,
   type HostProviderTextOptions,
   type HostProviderTextResult,
@@ -286,6 +289,14 @@ export type PluginEngine = {
     payload: CoreTextGeneratePayload,
     options?: HostProviderTextOptions
   ): Promise<HostProviderTextResult>
+  /**
+   * 仅宿主可调：按显式 sourceId 读取当前生效端点的模型列表，端点需声明 models.list。
+   * 与 hostProviderText 共用凭证存储与 core 执行链路，不经过插件归属校验与限流，不改变主聊天路由。
+   */
+  hostProviderModels(
+    sourceId: string,
+    options?: HostProviderModelsOptions
+  ): Promise<HostProviderModelsResult>
   /** 订阅供应端点注册表声明变化；返回退订函数，供宿主设置页与发送前复核 */
   subscribeSourceRegistry(listener: () => void): () => void
   /** 注册表当前版本；每次生效声明变化递增，供 useSyncExternalStore 作快照 */
@@ -1725,6 +1736,8 @@ export const installPluginEngine = (): PluginEngine => {
     providersReady: () => providersReady,
     hostProviderText: (sourceId, payload, options) =>
       runHostProviderText(hostProviderDeps, sourceId, payload, options),
+    hostProviderModels: (sourceId, options) =>
+      runHostProviderModels(hostProviderDeps, sourceId, options),
     pluginSettings: pluginSettingsFacade,
     slots: () => slotEntries(),
     readSlot: (pluginId, slot, id) => {
@@ -1991,6 +2004,8 @@ export {
 } from './providerRun.js'
 export type {
   HostProviderErrorCode,
+  HostProviderModelsOptions,
+  HostProviderModelsResult,
   HostProviderTextDeps,
   HostProviderTextOptions,
   HostProviderTextResult,

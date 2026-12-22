@@ -162,6 +162,15 @@ export type HostProviderTextOptions = {
   readonly signal?: AbortSignal
 }
 
+/** 宿主侧模型列表结果: 当前生效的端点描述与只读模型清单 */
+export type HostProviderModelsResult = {
+  readonly source: CoreSourceDescriptor
+  readonly models: readonly CoreSourceModel[]
+}
+
+/** 宿主侧模型列表选项; 与文本生成共用取消信号 */
+export type HostProviderModelsOptions = HostProviderTextOptions
+
 /** 插件交给执行的载荷; 形态由能力标识决定 */
 export type ProviderRunPayload =
   | CoreTextGeneratePayload
@@ -552,6 +561,59 @@ export const runHostProviderText = async (
       )
     }
     return { source, events: result.events }
+  } catch (error) {
+    if (error instanceof HostProviderError) {
+      throw error
+    }
+    if (error instanceof PluginProviderRunError) {
+      throw new HostProviderError(hostCodeOf(error.code), sourceId, error.detail, error.status)
+    }
+    throw error
+  }
+}
+
+/**
+ * 仅宿主可调的通读模型列表入口: 必须显式给出 sourceId, 端点需声明 models.list。
+ * 与 hostProviderText 共用凭证读取与 core 执行段, 不经过插件归属校验与限流, 不改变主聊天路由。
+ */
+export const runHostProviderModels = async (
+  deps: HostProviderTextDeps,
+  sourceId: string,
+  options: HostProviderModelsOptions = {}
+): Promise<HostProviderModelsResult> => {
+  const { signal } = options
+  const source = deps.selectedSource('models.list', sourceId)
+  try {
+    if (source === undefined) {
+      throw new HostProviderError(
+        'source-unavailable',
+        sourceId,
+        'no registered endpoint has id ' + sourceId
+      )
+    }
+    if (!source.capabilities.includes('models.list')) {
+      throw new HostProviderError(
+        'source-unavailable',
+        source.id,
+        'endpoint ' + source.id + ' does not declare models.list'
+      )
+    }
+    const result = await executeProviderSource(
+      deps,
+      'models.list',
+      source,
+      {},
+      signal,
+      (events) => events
+    )
+    if (result.kind !== 'models') {
+      throw new HostProviderError(
+        'protocol-error',
+        source.id,
+        'the core returned ' + result.kind + ' for a one-shot capability'
+      )
+    }
+    return { source, models: result.models }
   } catch (error) {
     if (error instanceof HostProviderError) {
       throw error

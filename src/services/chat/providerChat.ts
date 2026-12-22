@@ -28,7 +28,9 @@ export const MAIN_CHAT_PROVIDER_CAPABILITIES = {
   thinkingSignature: false,
   citations: false,
   usage: false,
+  /** 原生 assistant prefix 续写不支持；alternativeContinuation 是用户触发的上下文重发流程 */
   continuation: false,
+  alternativeContinuation: true,
 } as const
 
 export type MainChatProviderCapability = keyof typeof MAIN_CHAT_PROVIDER_CAPABILITIES
@@ -421,6 +423,48 @@ export const settleProviderChatReply = (
 }
 
 export const PROVIDER_CHAT_LOCAL_TITLE_MAX_LENGTH = 60
+
+/** 供应端点没有原生 prefix：继续生成只把已到达的正文作为上下文重问，不伪造签名或 prefix */
+export const PROVIDER_CHAT_CONTINUATION_PROMPT =
+  'Continue the previous assistant response from where it stopped. Do not repeat text that was already written.'
+
+/** 供应端点回复的已到达正文，按块顺序拼接；思考不回传给非 DeepSeek 端点 */
+export const providerChatReplyText = (reply: AssistantMessage): string =>
+  reply.blocks.map((block) => (block.type === 'text' ? block.text : '')).join('')
+
+/**
+ * 用户可触发的供应端点继续生成：只对停止、出错或达到输出上限且已有正文的回复提供。
+ * 内容策略拒绝与工具调用不续写，空回复或只有思考时请重新生成；prefix 始终为 false。
+ */
+export const canContinueProviderReply = (reply: AssistantMessage): boolean => {
+  if (reply.provider === undefined) {
+    return false
+  }
+  if (reply.stopReason === 'refusal' || reply.stopReason === 'tool_use') {
+    return false
+  }
+  const interrupted =
+    reply.status === 'stopped' ||
+    reply.status === 'error' ||
+    (reply.status === 'done' && reply.stopReason === 'max_tokens')
+  return interrupted && providerChatReplyText(reply).trim() !== ''
+}
+
+/** 继续生成时在历史末尾追加已到达正文与继续指令；只在本轮请求内使用，不写回会话历史 */
+export const appendProviderContinuationMessages = (
+  messages: readonly MessageParam[],
+  previous: AssistantMessage
+): MessageParam[] => {
+  const text = providerChatReplyText(previous)
+  if (text.trim() === '') {
+    return [...messages]
+  }
+  return [
+    ...messages,
+    { role: 'assistant', content: [{ type: 'text', text }] },
+    { role: 'user', content: PROVIDER_CHAT_CONTINUATION_PROMPT },
+  ]
+}
 
 /** 端点没有给出标题时的本地兜底：取提问第一条非空行，合并空白并截断 */
 export const toProviderChatLocalTitle = (question: string): string | null => {

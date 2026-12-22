@@ -736,7 +736,7 @@ export const listModels = async (context) => {
 }
 ```
 
-限流 10 次 / 10 秒，单次超时 15 秒。超时只覆盖「建立调用」这一段：`text.generate` 的回流在调用返回后惰性产出，占的是调用方的迭代时间，不占这个预算；要中断就在 `options.signal` 上取消。`options.sourceId` 只决定本次在调用方当前生效拥有的端点中选哪个，不改变限流与超时口径；未给时仍取全局第一个端点。宿主侧另走 `engine.hostProviderText`，不受这两条限制，见下节。
+限流 10 次 / 10 秒，单次超时 15 秒。超时只覆盖「建立调用」这一段：`text.generate` 的回流在调用返回后惰性产出，占的是调用方的迭代时间，不占这个预算；要中断就在 `options.signal` 上取消。`options.sourceId` 只决定本次在调用方当前生效拥有的端点中选哪个，不改变限流与超时口径；未给时仍取全局第一个端点。宿主侧另走 `engine.hostProviderText` 与 `engine.hostProviderModels`，不受这两条限制，见下节。
 
 后续计划：
 
@@ -753,6 +753,7 @@ export const listModels = async (context) => {
 | 成员 | 语义 |
 |:---:|:---|
 | `hostProviderText(sourceId, payload, options?)` | 仅宿主可调，只执行 `text.generate`。`sourceId` 必传，不从注册表默认挑第一个端点；只认当前生效注册表（`sourceView().sources`）里的端点，冲突落败方与已停用声明取不到。不核对插件归属，不经过 `provider:run` 的限流与 15 秒超时；引擎按端点 id 与基址读凭证后经 `source:run` 调 core，凭证不出现在结果或错误里。返回 `{ source, events }`，`source` 是生效的端点描述，`events` 惰性产出 `text`、`thinking`、`title` 与 `end` 事件；取消用 `options.signal`。 |
+| `hostProviderModels(sourceId, options?)` | 仅宿主可调，只执行只读的 `models.list`。`sourceId` 必传且端点须声明 `models.list`；与 `hostProviderText` 共用当前生效注册表、凭证读取与 core 执行段，不核对插件归属、不经过插件限流，不改变主聊天路由。返回 `{ source, models }`；`models` 只含端点返回的模型 id。取消用 `options.signal`。 |
 | `subscribeSourceRegistry(listener)` | 订阅注册表声明变化，返回退订函数；声明、替换、注销与 `resetSources` 清空后同步通知，重复提交相同声明或注销不存在的条目不通知；订阅者抛错不影响其他订阅者。`sources.ts` 也直接导出同名函数供界面层使用。 |
 | `sourceRegistryRevision()` | 注册表当前版本；每次生效声明变化递增，供 `useSyncExternalStore` 作快照。`engine.sourceRegistry()` 每次返回新视图，不能直接当快照。`sources.ts` 也直接导出同名函数。 |
 | `providersReady()` | 返回启动恢复（含激活中的内置插件与外部插件恢复结束）后 resolve 的 Promise；恢复失败只记 `engineLogs()`，同样 resolve。宿主发送前与设置页应先等它就绪，再按 `engine.sourceRegistry()` 复核端点存在且声明了所需能力。 |
@@ -761,7 +762,7 @@ export const listModels = async (context) => {
 
 | `code` | 含义 |
 |:---:|:---|
-| `source-unavailable` | 显式 `sourceId` 不在当前生效注册表，或生效端点未声明 `text.generate` |
+| `source-unavailable` | 显式 `sourceId` 不在当前生效注册表，或生效端点未声明所请求能力（`text.generate` / `models.list`） |
 | `credential-missing` / `credential-stale` | 与插件 `provider.run` 的凭证结论相同 |
 | `credential-rejected` | 端点以 401 或 403 拒绝凭证，`status` 为 401/403 |
 | `capability-unimplemented` | core 尚未接通该能力 |

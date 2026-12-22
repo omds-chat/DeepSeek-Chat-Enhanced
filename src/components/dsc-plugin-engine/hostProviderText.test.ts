@@ -16,6 +16,7 @@ import {
   HOST_PROVIDER_ERROR_CODES,
   HostProviderError,
   PluginProviderRunError,
+  runHostProviderModels,
   runHostProviderText,
   runProviderCapability,
   type HostProviderTextDeps,
@@ -368,6 +369,69 @@ test('插件执行入口仍抛 PluginProviderRunError, 原错误码不变并同�
     assert.equal(error.sourceId, 'openai')
     assert.equal(error.status, 402)
   }
+})
+
+test('hostProviderModels: 显式 sourceId 按 models.list 读凭证并返回只读模型清单', async () => {
+  declareSource('plugin-c', modelsOnly)
+  const controller = new AbortController()
+  const { deps, recorded } = createDeps({
+    execute: async (request) => {
+      assert.equal(request.capability, 'models.list')
+      assert.deepEqual(request.payload, {})
+      assert.equal(request.signal, controller.signal)
+      return { kind: 'models', models: [{ id: 'm1' }, { id: 'm2' }] }
+    },
+  })
+  const result = await runHostProviderModels(deps, 'models-only', { signal: controller.signal })
+  assert.equal(result.source.id, 'models-only')
+  assert.deepEqual(result.models, [{ id: 'm1' }, { id: 'm2' }])
+  assert.deepEqual(recorded.credentials, [
+    { sourceId: 'models-only', baseUrl: 'https://models.example.com' },
+  ])
+  assert.equal(recorded.requests[0]?.capability, 'models.list')
+  assert.deepEqual(recorded.requests[0]?.payload, {})
+  assert.equal(recorded.requests[0]?.source.id, 'models-only')
+})
+
+test('hostProviderModels: 未知端点、未声明 models.list 与缺凭证分别拒绝, 不越权执行', async () => {
+  declareSource('plugin-b', {
+    ...openai,
+    id: 'text-only',
+    capabilities: ['text.generate'],
+  })
+  const missing = createDeps()
+  const unknown = await rejectionOf(runHostProviderModels(missing.deps, 'missing-source'))
+  assert.equal(unknown.code, 'source-unavailable')
+  assert.equal(unknown.sourceId, 'missing-source')
+  assert.equal(missing.recorded.credentials.length, 0)
+  const undeclared = await rejectionOf(runHostProviderModels(missing.deps, 'text-only'))
+  assert.equal(undeclared.code, 'source-unavailable')
+  assert.ok(undeclared.detail.includes('models.list'))
+  assert.equal(missing.recorded.credentials.length, 0)
+  assert.equal(missing.recorded.requests.length, 0)
+
+  declareSource('plugin-c', modelsOnly)
+  const noCredential = createDeps({
+    readCredential: async () => {
+      throw new Error('credential store offline')
+    },
+  })
+  const error = await rejectionOf(runHostProviderModels(noCredential.deps, 'models-only'))
+  assert.equal(error.code, 'credential-missing')
+  assert.equal(noCredential.recorded.requests.length, 0)
+})
+
+test('hostProviderModels: 执行失败同样保留 upstream status 并归类', async () => {
+  declareSource('plugin-c', modelsOnly)
+  const { deps } = createDeps({
+    execute: async () => {
+      throw apiError('http', 'rate limited', 429)
+    },
+  })
+  const error = await rejectionOf(runHostProviderModels(deps, 'models-only'))
+  assert.equal(error.code, 'protocol-error')
+  assert.equal(error.status, 429)
+  assert.equal(error.sourceId, 'models-only')
 })
 
 /* 类型断言: 宿主门面必须显式给 sourceId, 且该成员不挂在插件上下文的 provider 上 */

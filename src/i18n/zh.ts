@@ -86,13 +86,15 @@ export const zh = {
   replyProviderInsufficientBalance: '该供应端点账户余额不足，请在对应插件中检查额度',
   replyProviderRateLimited: '该供应端点请求过于频繁，请稍后重试',
   replyProviderServerBusy: '该供应端点的服务暂时繁忙，请稍后重试',
-  replyProviderRequestFailed: '供应端点请求失败，请稍后重试或重新生成',
+  replyProviderRequestFailed: '供应端点请求失败，已到达的正文会保留；可继续生成或重新生成',
   replyProviderAttachmentUnsupported: '所选供应端点不支持附件，请移除附件或切回内置 DeepSeek 直连',
   replyProviderSearchUnsupported:
     '所选供应端点不支持智能搜索，请关闭智能搜索后重试，或切回内置 DeepSeek 直连',
   replyProviderRefused: '供应端点因内容策略结束了本次回复',
   chatProviderComposerNotice:
-    '实验性供应端点：仅纯文本；附件、智能搜索、继续生成与自动标题不可用，深度思考开关不生效。',
+    '实验性供应端点：仅纯文本；附件与智能搜索不可用，深度思考开关不生效。继续生成会把已到达的正文作为上下文重发，并非原生前缀续写。',
+  continueProviderHint:
+    '供应端点不支持原生前缀续写：继续生成会保留已到达的正文，并把它作为上下文再次请求；回答可能重述或改变风格。',
   providerAttachmentsUnsupported: '实验性供应端点不支持附件',
   providerThinkingInactiveTooltip:
     '实验性供应端点不发送深度思考开关，是否返回思考内容由端点决定；已到达的思考内容仍会显示',
@@ -126,13 +128,21 @@ export const zh = {
     '默认保持内置 DeepSeek 直连不变。可以先测试已登记端点；只有显式开启下方实验开关，并选择已生效端点、填写模型后，主聊天才会改道到该供应端点。关闭开关即恢复内置直连，测试本身不会改道。',
   settingsChatProviderExperimental: '启用实验性供应端点',
   settingsChatProviderExperimentalHint:
-    '实验性供应端点仅支持纯文本：无附件、无智能搜索、无继续生成、无自动标题、无 token 用量；端点返回的思考内容仍可显示，但深度思考开关不生效。开启实验开关时会关闭智能搜索开关。',
+    '实验性供应端点仅支持纯文本：无附件、无智能搜索、无 token 用量；端点返回的思考内容仍可显示，但深度思考开关不生效。停止或失败后会保留已到达正文，可继续生成（作为上下文重发，不是原生前缀续写）或重新生成；模型可从端点列表选择或手动填写。开启实验开关时会关闭智能搜索开关。',
   settingsChatProviderSource: '供应端点',
   settingsChatProviderSourcePlaceholder: '请选择已生效的 openai-chat 端点',
   settingsChatProviderSourceUnavailable:
     '已选供应端点 {sourceId} 当前不可用（可能已停用、卸载或不再支持纯文本）。请重新选择；实验开启时主聊天不会自动回退到内置 DeepSeek。',
-  settingsChatProviderModel: '模型',
+  settingsChatProviderModel: '或手动填写模型 id',
   settingsChatProviderModelPlaceholder: '输入端点支持的模型 id，例如 gpt-4o-mini',
+  settingsChatProviderModelList: '从端点列表选择模型',
+  settingsChatProviderModelListPlaceholder: '选择一个模型（也可在下方手动填写）',
+  settingsChatProviderModelListLoading: '正在读取端点模型列表…',
+  settingsChatProviderModelListEmpty: '端点返回了空的模型列表，请在下方手动填写模型 id',
+  settingsChatProviderModelListFailed: '读取模型列表失败，可重试或在下方手动填写模型 id',
+  settingsChatProviderModelListUnavailable:
+    '该端点未声明 models.list，或当前宿主无法读取模型列表；请在下方手动填写模型 id',
+  settingsChatProviderModelListRefresh: '刷新模型列表',
   settingsChatProviderLoading: '正在读取供应端点…',
   settingsChatProviderNoCandidates:
     '当前没有声明了 text.generate 的 openai-chat 生效端点。请先安装并启用 dsc-provider-switch 或其它提供兼容端点的插件，并在插件设置中完成端点配置。',

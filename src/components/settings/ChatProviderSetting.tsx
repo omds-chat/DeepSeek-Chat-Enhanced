@@ -10,6 +10,8 @@ import {
 import {
   canEnableChatProvider,
   chatProviderCandidateLabel,
+  chatProviderSupportsModelList,
+  normalizeChatProviderModelIds,
   selectChatProviderCandidates,
 } from '../../services/chat/providerSettings.js'
 import {
@@ -35,6 +37,15 @@ export const ChatProviderSetting = ({ embedded = false }: { embedded?: boolean }
   const [modelDraft, setModelDraft] = useState(provider.model)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<ModelConnectionResult | null>(null)
+  const [modelList, setModelList] = useState<{
+    sourceId: string
+    sourceBaseUrl: string
+    models: string[]
+  } | null>(null)
+  const [modelListStatus, setModelListStatus] = useState<
+    'idle' | 'loading' | 'ready' | 'failed' | 'unavailable'
+  >('idle')
+  const [modelListRefresh, setModelListRefresh] = useState(0)
   useEffect(() => {
     setModelDraft(provider.model)
   }, [provider.model])
@@ -43,6 +54,9 @@ export const ChatProviderSetting = ({ embedded = false }: { embedded?: boolean }
   }, [provider.sourceId, provider.model])
   const route = resolveChatProviderRoute(provider)
   const selectedSource = candidates.find((source) => source.id === provider.sourceId)
+  const supportsModelList = chatProviderSupportsModelList(selectedSource)
+  const selectedSourceId = selectedSource?.id ?? ''
+  const selectedSourceBaseUrl = selectedSource?.baseUrl ?? ''
   const sourceUnavailable = ready && provider.sourceId !== '' && selectedSource === undefined
   const routeActive = route !== null
   const canEnable = canEnableChatProvider(provider.sourceId, modelDraft, candidates)
@@ -52,6 +66,62 @@ export const ChatProviderSetting = ({ embedded = false }: { embedded?: boolean }
     value: source.id,
     label: chatProviderCandidateLabel(source, registry?.owners),
   }))
+
+  useEffect(() => {
+    if (!ready || engine === null || selectedSourceId === '') {
+      setModelList(null)
+      setModelListStatus('idle')
+      return
+    }
+    if (!supportsModelList) {
+      setModelList(null)
+      setModelListStatus('unavailable')
+      return
+    }
+    const hostProviderModels = engine.hostProviderModels
+    if (typeof hostProviderModels !== 'function') {
+      setModelList(null)
+      setModelListStatus('unavailable')
+      return
+    }
+    const controller = new AbortController()
+    let active = true
+    setModelList(null)
+    setModelListStatus('loading')
+    void hostProviderModels
+      .call(engine, selectedSourceId, { signal: controller.signal })
+      .then((result) => {
+        if (!active) {
+          return
+        }
+        setModelList({
+          sourceId: selectedSourceId,
+          sourceBaseUrl: selectedSourceBaseUrl,
+          models: normalizeChatProviderModelIds(result.models),
+        })
+        setModelListStatus('ready')
+      })
+      .catch(() => {
+        if (!active || controller.signal.aborted) {
+          return
+        }
+        setModelList(null)
+        setModelListStatus('failed')
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [ready, engine, selectedSourceId, selectedSourceBaseUrl, supportsModelList, modelListRefresh])
+  const modelListMatchesSource =
+    modelListStatus === 'ready' &&
+    modelList !== null &&
+    modelList.sourceId === selectedSourceId &&
+    modelList.sourceBaseUrl === selectedSourceBaseUrl
+  const modelListLoading =
+    modelListStatus === 'loading' ||
+    modelListStatus === 'idle' ||
+    (modelListStatus === 'ready' && !modelListMatchesSource)
 
   const commitModel = () => {
     const next = modelDraft.trim()
@@ -153,6 +223,54 @@ export const ChatProviderSetting = ({ embedded = false }: { embedded?: boolean }
         ) : null}
       </div>
       <div className={styles.chatProviderField}>
+        {ready && selectedSource !== undefined ? (
+          <>
+            <div className={styles.chatProviderFieldLabel}>
+              {t('settingsChatProviderModelList')}
+            </div>
+            {modelListLoading ? (
+              <div className={styles.description} role="status">
+                {t('settingsChatProviderModelListLoading')}
+              </div>
+            ) : modelListMatchesSource && modelList !== null && modelList.models.length > 0 ? (
+              <Select
+                ariaLabel={t('settingsChatProviderModelList')}
+                value={modelList.models.includes(provider.model) ? provider.model : ''}
+                options={modelList.models.map((id) => ({ value: id, label: id }))}
+                placeholder={t('settingsChatProviderModelListPlaceholder')}
+                onChange={(value) => {
+                  const next = value.trim()
+                  const current = useSettings.getState().chatProvider
+                  if (current.model !== next) {
+                    setChatProvider({ ...current, model: next })
+                  }
+                  setModelDraft(next)
+                }}
+              />
+            ) : (
+              <div className={styles.description} role="status">
+                {modelListMatchesSource
+                  ? t('settingsChatProviderModelListEmpty')
+                  : modelListStatus === 'failed'
+                    ? t('settingsChatProviderModelListFailed')
+                    : t('settingsChatProviderModelListUnavailable')}
+              </div>
+            )}
+            {supportsModelList && modelListStatus !== 'unavailable' ? (
+              <div className={styles.chatProviderTest}>
+                <Button
+                  variant="outlined"
+                  size="m"
+                  className={styles.cellButton}
+                  disabled={modelListLoading}
+                  onClick={() => setModelListRefresh((value) => value + 1)}
+                >
+                  {t('settingsChatProviderModelListRefresh')}
+                </Button>
+              </div>
+            ) : null}
+          </>
+        ) : null}
         <label className={styles.chatProviderFieldLabel} htmlFor={modelInputId}>
           {t('settingsChatProviderModel')}
         </label>

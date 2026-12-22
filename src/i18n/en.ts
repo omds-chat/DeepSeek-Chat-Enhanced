@@ -97,14 +97,16 @@ export const en = {
   replyProviderRateLimited: 'The provider endpoint is rate limiting requests. Try again later.',
   replyProviderServerBusy: 'The provider endpoint is temporarily busy. Try again later.',
   replyProviderRequestFailed:
-    'The provider endpoint request failed. Try again later or regenerate the reply.',
+    'The provider endpoint request failed. Content that already arrived is kept; continue generation or regenerate the reply.',
   replyProviderAttachmentUnsupported:
     'The selected provider endpoint does not support attachments. Remove them or switch back to built-in DeepSeek.',
   replyProviderSearchUnsupported:
     'The selected provider endpoint does not support smart search. Turn off smart search and try again, or switch back to built-in DeepSeek.',
   replyProviderRefused: 'The provider endpoint stopped this reply due to content filtering.',
   chatProviderComposerNotice:
-    'Experimental provider endpoint: plain text only. Attachments, smart search, continue generation, and automatic titles are unavailable; the DeepThink switch has no effect.',
+    'Experimental provider endpoint: plain text only. Attachments and smart search are unavailable, and the DeepThink switch has no effect. Continue generation resends the arrived text as context; it is not native prefix continuation.',
+  continueProviderHint:
+    'Provider endpoints do not support native prefix continuation. Continue generation keeps the arrived text and sends it again as context; the reply may repeat itself or change style.',
   providerAttachmentsUnsupported: 'The experimental provider endpoint does not support attachments',
   providerThinkingInactiveTooltip:
     'The experimental provider endpoint does not send the DeepThink switch; the endpoint decides whether reasoning is returned, and any received thinking is still shown',
@@ -139,14 +141,24 @@ export const en = {
     'The built-in DeepSeek direct connection stays the default. You can test a registered endpoint first; main chat switches to a provider endpoint only after you explicitly turn on the experimental switch below, choose an active endpoint, and enter a model. Turning the switch off restores the built-in path, and testing alone never reroutes chat.',
   settingsChatProviderExperimental: 'Enable experimental provider endpoint',
   settingsChatProviderExperimentalHint:
-    'Experimental provider endpoints support plain text only: no attachments, smart search, continue generation, automatic titles, or token usage. Reasoning returned by the endpoint is still shown, but the DeepThink switch has no effect. Enabling the experimental switch turns off smart search.',
+    'Experimental provider endpoints support plain text only: no attachments, smart search, or token usage. Reasoning returned by the endpoint is still shown, but the DeepThink switch has no effect. After a stop or failure, arrived content is kept and you can continue generation (resending it as context, not native prefix continuation) or regenerate. Pick a model from the endpoint list or enter a model id manually. Enabling the experimental switch turns off smart search.',
   settingsChatProviderSource: 'Provider endpoint',
   settingsChatProviderSourcePlaceholder: 'Select an active openai-chat endpoint',
   settingsChatProviderSourceUnavailable:
     'The selected provider endpoint {sourceId} is currently unavailable (it may have been disabled, uninstalled, or no longer supports plain text). Choose another endpoint; while the experiment is on, main chat does not silently fall back to built-in DeepSeek.',
-  settingsChatProviderModel: 'Model',
+  settingsChatProviderModel: 'Or enter a custom model id',
   settingsChatProviderModelPlaceholder:
     'Enter a model id supported by the endpoint, e.g. gpt-4o-mini',
+  settingsChatProviderModelList: 'Choose a model from the endpoint list',
+  settingsChatProviderModelListPlaceholder: 'Choose a model (or enter one below)',
+  settingsChatProviderModelListLoading: 'Loading endpoint models...',
+  settingsChatProviderModelListEmpty:
+    'The endpoint returned an empty model list. Enter a model id below.',
+  settingsChatProviderModelListFailed:
+    'Could not load the model list. Retry or enter a model id below.',
+  settingsChatProviderModelListUnavailable:
+    'This endpoint does not declare models.list, or the host cannot read its model list. Enter a model id below.',
+  settingsChatProviderModelListRefresh: 'Refresh model list',
   settingsChatProviderLoading: 'Loading provider endpoints...',
   settingsChatProviderNoCandidates:
     'There is no active openai-chat endpoint declaring text.generate. Install and enable dsc-provider-switch or another plugin that provides a compatible endpoint, then finish configuring the endpoint in its plugin settings.',

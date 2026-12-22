@@ -8,6 +8,8 @@ import type { CoreSourceDescriptor } from '../../components/dsc-core/source-cata
 import {
   canEnableChatProvider,
   chatProviderCandidateLabel,
+  chatProviderSupportsModelList,
+  normalizeChatProviderModelIds,
   selectChatProviderCandidates,
 } from './providerSettings.js'
 
@@ -71,4 +73,27 @@ test('canEnableChatProvider 要求已选端点仍在候选中且模型 trim 后�
   assert.equal(canEnableChatProvider('gateway', '   ', candidates), false)
   assert.equal(canEnableChatProvider('missing', 'gpt-x', candidates), false)
   assert.equal(canEnableChatProvider('gateway', 'gpt-x', []), false)
+})
+
+test('chatProviderSupportsModelList 只在端点声明 models.list 时可读取模型列表', () => {
+  assert.equal(chatProviderSupportsModelList({ capabilities: ['text.generate', 'models.list'] }), true)
+  assert.equal(chatProviderSupportsModelList({ capabilities: ['text.generate'] }), false)
+  assert.equal(chatProviderSupportsModelList({ capabilities: [] }), false)
+  assert.equal(chatProviderSupportsModelList(null), false)
+  assert.equal(chatProviderSupportsModelList(undefined), false)
+})
+
+test('normalizeChatProviderModelIds 去空白、去空项并按首次出现去重且保持顺序', () => {
+  assert.deepEqual(
+    normalizeChatProviderModelIds([
+      { id: ' model-b ' },
+      { id: '' },
+      { id: 'model-a' },
+      { id: 'model-b' },
+      { id: '   ' },
+      { id: 'model-c' },
+    ]),
+    ['model-b', 'model-a', 'model-c']
+  )
+  assert.deepEqual(normalizeChatProviderModelIds([]), [])
 })

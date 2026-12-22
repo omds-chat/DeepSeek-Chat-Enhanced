@@ -10,6 +10,8 @@ import type { CreateMessageRequest, MessageParam } from '../api/types.js'
 import { applyEvent, canContinueReply, settleReply } from './reply.js'
 import {
   applyProviderChatEvent,
+  appendProviderContinuationMessages,
+  canContinueProviderReply,
   checkMainChatProviderCapabilities,
   checkMainChatProviderSource,
   classifyProviderChatError,
@@ -17,6 +19,7 @@ import {
   isMainChatProvider,
   MAIN_CHAT_PROVIDER_CAPABILITIES,
   normalizeProviderChatStream,
+  PROVIDER_CHAT_CONTINUATION_PROMPT,
   PROVIDER_CHAT_LOCAL_TITLE_MAX_LENGTH,
   ProviderChatAdapterError,
   settleProviderChatReply,
@@ -117,6 +120,7 @@ test('MVP 能力矩阵显式列出附件、搜索、工具、续写与 usage 等
   assert.equal(MAIN_CHAT_PROVIDER_CAPABILITIES.thinkingDelta, true)
   assert.equal(MAIN_CHAT_PROVIDER_CAPABILITIES.titleEvent, true)
   assert.equal(MAIN_CHAT_PROVIDER_CAPABILITIES.localTitle, true)
+  assert.equal(MAIN_CHAT_PROVIDER_CAPABILITIES.alternativeContinuation, true)
   for (const capability of UNSUPPORTED_MAIN_CHAT_PROVIDER_CAPABILITIES) {
     assert.equal(MAIN_CHAT_PROVIDER_CAPABILITIES[capability], false)
   }
@@ -798,4 +802,60 @@ test('供应端点错误按 code/status 归类，不复用宿主 DeepSeek 的改
     Object.keys(classifyProviderChatError(hostError('protocol-error', 503))).sort(),
     ['kind', 'needsCredential', 'retryable', 'status']
   )
+})
+
+test('供应端点继续生成只对停止、出错或达到上限且有正文的回复开放，并用上下文重发而非 prefix', () => {
+  const provider = {
+    sourceId: 'demo-source',
+    label: '演示端点',
+    format: 'openai-chat' as const,
+    model: 'demo-model',
+  }
+  const stopped = createReply({
+    provider,
+    status: 'stopped',
+    blocks: [
+      { type: 'thinking', thinking: '思考', startedAt: 1, endedAt: 2 },
+      { type: 'text', text: '已到达正文' },
+    ],
+  })
+  assert.equal(canContinueProviderReply(stopped), true)
+  assert.equal(canContinueProviderReply({ ...stopped, status: 'error' }), true)
+  assert.equal(
+    canContinueProviderReply({ ...stopped, status: 'done', stopReason: 'max_tokens' }),
+    true
+  )
+  assert.equal(canContinueProviderReply({ ...stopped, status: 'done', stopReason: 'end_turn' }), false)
+  assert.equal(canContinueProviderReply({ ...stopped, status: 'done', stopReason: 'refusal' }), false)
+  assert.equal(canContinueProviderReply({ ...stopped, status: 'done', stopReason: 'tool_use' }), false)
+  assert.equal(canContinueProviderReply({ ...stopped, status: 'pending' }), false)
+  assert.equal(canContinueProviderReply({ ...stopped, blocks: [] }), false)
+  assert.equal(
+    canContinueProviderReply({
+      ...stopped,
+      blocks: [{ type: 'thinking', thinking: '只有思考', startedAt: 1, endedAt: 2 }],
+    }),
+    false
+  )
+  assert.equal(canContinueProviderReply({ ...stopped, provider: undefined }), false)
+
+  const base: MessageParam[] = [{ role: 'user', content: '原问题' }]
+  const continued = appendProviderContinuationMessages(base, stopped)
+  assert.equal(base.length, 1, '不修改传入的消息数组')
+  assert.deepEqual(continued, [
+    { role: 'user', content: '原问题' },
+    { role: 'assistant', content: [{ type: 'text', text: '已到达正文' }] },
+    { role: 'user', content: PROVIDER_CHAT_CONTINUATION_PROMPT },
+  ])
+  const payload = toProviderChatPayload({
+    source: source(),
+    request: createRequest({ messages: continued }),
+    model: 'demo-model',
+  })
+  assert.equal(payload.messages.at(-2)?.role, 'assistant')
+  assert.deepEqual(payload.messages.at(-1), {
+    role: 'user',
+    content: PROVIDER_CHAT_CONTINUATION_PROMPT,
+  })
+  assert.deepEqual(appendProviderContinuationMessages(base, createReply({ provider, status: 'stopped' })), base)
 })

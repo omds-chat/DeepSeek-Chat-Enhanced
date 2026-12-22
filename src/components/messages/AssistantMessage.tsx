@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { memo } from 'react'
 import { IconRefreshOutline16, IconWarningOutline16 } from '../base/icons.js'
 import { describeReply } from '../../services/chat/describe.js'
+import { canContinueProviderReply } from '../../services/chat/providerChat.js'
 import { canContinueReply } from '../../services/chat/reply.js'
 import { continueReply, regenerateReply } from '../../services/chat/store.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
@@ -68,6 +69,8 @@ export const AssistantMessage = memo(function AssistantMessage({
     .join('\n\n')
   const copyText = responseText || notice?.text
   const waiting = streaming && view.steps.length === 0 && !view.answer && !message.thinking
+  const canContinue =
+    message.provider !== undefined ? canContinueProviderReply(message) : canContinueReply(message)
   const summaryEntry = `${message.id}-summary`
   const summaryOpen = isSearchPanelOpen(panelEntry, summaryEntry)
   // 插件登记的消息操作行按钮与右键菜单项; 载荷的 itemKey 带消息 id
@@ -197,12 +200,13 @@ export const AssistantMessage = memo(function AssistantMessage({
               />
             ) : null}
           </div>
-          {isLast && canContinueReply(message) ? (
+          {isLast && canContinue ? (
             <Button
               variant="outlined"
               size="s"
               className={styles.continueButton}
               disabled={busy}
+              title={message.provider !== undefined ? t('continueProviderHint') : undefined}
               onClick={() => {
                 stopReadAloud()
                 continueReply(sessionId, message.id)

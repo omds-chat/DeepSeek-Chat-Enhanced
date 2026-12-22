@@ -175,6 +175,44 @@ test('hostProviderText 门面: 显式端点读内存凭证并经 core 执行 Ope
   }
 })
 
+test('hostProviderModels 门面: 显式端点读内存凭证并只读获取兼容端点模型列表', async () => {
+  const engine = await readyEngine()
+  sources.declareSource('plugin-host-source', gateway)
+  assert.deepEqual(
+    await credentials.writeSourceCredential('gateway', gateway.baseUrl, 'sk-facade-secret'),
+    {
+      ok: true,
+    }
+  )
+  try {
+    await withFetch(
+      () =>
+        new Response(JSON.stringify({ data: [{ id: 'model-a' }, { id: 'model-b' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      async (calls) => {
+        const controller = new AbortController()
+        const result = await engine.hostProviderModels('gateway', {
+          signal: controller.signal,
+        })
+        assert.equal(result.source.id, 'gateway')
+        assert.deepEqual(result.models, [{ id: 'model-a' }, { id: 'model-b' }])
+        assert.equal(calls.length, 1)
+        const call = calls[0]
+        assert.equal(call?.url, 'https://gateway.example.com/v1/models')
+        assert.equal(call?.init?.method, 'GET')
+        assert.equal(call?.init?.signal, controller.signal)
+        const headers = call?.init?.headers as Record<string, string>
+        assert.equal(headers.Authorization, 'Bearer sk-facade-secret')
+      }
+    )
+  } finally {
+    sources.forgetSource('plugin-host-source', 'gateway')
+    await credentials.clearSourceCredential('gateway', gateway.baseUrl)
+  }
+})
+
 test('hostProviderText 门面: 未知端点、未声明能力与缺凭证分别按宿主错误码拒绝', async () => {
   const engine = await readyEngine()
   sources.declareSource('plugin-host-source', modelsOnly)
@@ -281,6 +319,7 @@ test('subscribeSourceRegistry 门面: 声明与注销通知宿主, dispose 后�
 test('宿主执行面只在 PluginEngine 门面: PluginContext.provider 没有 hostProviderText', async () => {
   const engine = await readyEngine()
   assert.equal(typeof engine.hostProviderText, 'function')
+  assert.equal(typeof engine.hostProviderModels, 'function')
   assert.equal(typeof engine.subscribeSourceRegistry, 'function')
   assert.equal(typeof engine.sourceRegistryRevision, 'function')
   assert.equal(typeof engine.providersReady, 'function')
@@ -314,4 +353,5 @@ test('宿主执行面只在 PluginEngine 门面: PluginContext.provider 没有 h
     'unregisterSource',
   ])
   assert.equal('hostProviderText' in context.provider, false)
+  assert.equal('hostProviderModels' in context.provider, false)
 })

@@ -27,6 +27,8 @@ import {
 import { createLatestReminder } from './latestReminder.js'
 import {
   applyProviderChatEvent,
+  appendProviderContinuationMessages,
+  canContinueProviderReply,
   checkMainChatProviderSource,
   classifyProviderChatError,
   createProviderChatStreamState,
@@ -750,12 +752,15 @@ export const continueReply = (sessionId: string, messageId: string) => {
   const path = getVisibleMessages(session)
   const question = path.at(-2)
   const previous = path.at(-1)
+  const continuable =
+    previous?.role === 'assistant' && previous.provider !== undefined
+      ? canContinueProviderReply(previous)
+      : previous?.role === 'assistant' && canContinueReply(previous)
   if (
     question?.role !== 'user' ||
     previous?.role !== 'assistant' ||
     previous.id !== messageId ||
-    previous.provider !== undefined ||
-    !canContinueReply(previous)
+    !continuable
   ) {
     return
   }
@@ -1142,9 +1147,13 @@ const runProviderReply = async (
       safety_check: SAFETY_CHECK,
       tools: [],
     })
+    const continuation =
+      request.prefix === undefined
+        ? carrier.messages
+        : appendProviderContinuationMessages(carrier.messages, request.prefix)
     const payload = toProviderChatPayload({
       source,
-      request: carrier,
+      request: { ...carrier, messages: continuation },
       model: snapshot.model,
     })
     throwIfAborted(signal)

@@ -95,6 +95,9 @@ const { useUploads } = await import('../attachments.js')
 const { setProviderEngineLoader } = await import('./providerRuntime.js')
 const { describeReply } = await import('./describe.js')
 const { canContinueReply } = await import('./reply.js')
+const { canContinueProviderReply, PROVIDER_CHAT_CONTINUATION_PROMPT } = await import(
+  './providerChat.js'
+)
 const { translate } = await import('../../i18n/index.js')
 
 const T = 1_000_000
@@ -794,12 +797,13 @@ test('智能搜索开启时供应端点路径明确拒绝，不静默忽略开�
   assert.deepEqual(describeReply(reply), { text: translate('replyProviderSearchUnsupported') })
 })
 
-test('供应端点回复不可续写：canContinueReply 为 false，continueReply 即使面对伪造 prefix 也直接拒绝', async () => {
+test('供应端点正常完成的回复不可续写：canContinueReply 保持 false，continueReply 直接拒绝且不重复请求', async () => {
   enableProvider()
   const fake = installFakeEngine()
   const sessionId = await sendAndWait('首轮')
   const reply = latestAssistant(sessionOf(sessionId))
   assert.equal(canContinueReply(reply), false)
+  assert.equal(canContinueProviderReply(reply), false)
   assert.equal(reply.status, 'done')
   continueReply(sessionId, reply.id)
   await nextTurn()
@@ -809,17 +813,87 @@ test('供应端点回复不可续写：canContinueReply 为 false，continueRepl
   const unchanged = latestAssistant(sessionOf(sessionId))
   assert.equal(unchanged.status, 'done')
   assert.equal(replyText(unchanged), 'ok')
+})
 
-  const forced = seedMessages('continue-provider', [
-    userOf('u1', '提问'),
+test('供应端点中途失败后保留已到达正文与思考，可继续生成并以已到达正文为上下文重发', async () => {
+  enableProvider()
+  let call = 0
+  const fake = installFakeEngine({
+    run: async (_call, source) => {
+      call += 1
+      if (call === 1) {
+        const broken = async function* (): AsyncGenerator<CoreSourceStreamEvent> {
+          yield { type: 'thinking', text: '已有思考' }
+          yield { type: 'text', text: '前半正文' }
+          throw new Error('stream broke')
+        }
+        return { source, events: broken() }
+      }
+      return {
+        source,
+        events: fromArray<CoreSourceStreamEvent>([
+          { type: 'thinking', text: '续写思考' },
+          { type: 'text', text: '后半正文' },
+          { type: 'end', stopReason: 'end_turn' },
+        ]),
+      }
+    },
+  })
+  const sessionId = await sendAndWait('继续生成的提问')
+  const failed = latestAssistant(sessionOf(sessionId))
+  assert.equal(failed.status, 'error')
+  assert.equal(failed.error?.kind, 'provider')
+  assert.equal(failed.prefix, false)
+  assert.equal(canContinueReply(failed), false)
+  assert.equal(canContinueProviderReply(failed), true)
+  assert.equal(replyText(failed), '前半正文')
+  assert.deepEqual(failed.blocks.map((block) => block.type), ['thinking', 'text'])
+
+  continueReply(sessionId, failed.id)
+  await waitForIdle(sessionId)
+  assert.equal(fake.calls.length, 2)
+  assert.equal(fetchCalls.length, 0)
+  const payload = fake.calls[1]?.payload
+  assert.ok(payload)
+  assert.equal(payload.model, 'gpt-x')
+  assert.deepEqual(payload.messages.slice(-2), [
+    { role: 'assistant', content: [{ type: 'text', text: '前半正文' }] },
+    { role: 'user', content: PROVIDER_CHAT_CONTINUATION_PROMPT },
+  ])
+  const resumed = latestAssistant(sessionOf(sessionId))
+  assert.equal(resumed.id, failed.id)
+  assert.equal(resumed.status, 'done')
+  assert.equal(resumed.error, undefined)
+  assert.equal(resumed.prefix, false)
+  assert.equal(replyText(resumed), '前半正文后半正文')
+  assert.deepEqual(
+    resumed.blocks.map((block) => block.type),
+    ['thinking', 'text', 'thinking', 'text']
+  )
+  assert.equal(resumed.blocks[0]?.type === 'thinking' ? resumed.blocks[0].thinking : '', '已有思考')
+  assert.equal(resumed.blocks[2]?.type === 'thinking' ? resumed.blocks[2].thinking : '', '续写思考')
+})
+
+test('供应端点停止或达到输出上限的部分回复可继续生成并追加到原回复', async () => {
+  enableProvider()
+  const fake = installFakeEngine({
+    run: async (_call, source) => ({
+      source,
+      events: fromArray<CoreSourceStreamEvent>([
+        { type: 'text', text: '续写成功' },
+        { type: 'end', stopReason: 'end_turn' },
+      ]),
+    }),
+  })
+  const seeded = seedMessages('continue-provider-stopped', [
+    userOf('u1', '问题'),
     {
       id: 'a1',
       role: 'assistant',
       createdAt: T,
       model: 'gpt-x',
-      prefix: true,
+      prefix: false,
       status: 'stopped',
-      stopReason: 'max_tokens',
       blocks: [{ type: 'text', text: '截断正文' }],
       provider: {
         sourceId: 'gateway',
@@ -829,16 +903,59 @@ test('供应端点回复不可续写：canContinueReply 为 false，continueRepl
       },
     },
   ])
-  seedSession(forced)
-  continueReply(forced.id, 'a1')
-  await nextTurn()
-  await nextTurn()
+  seedSession(seeded)
+  const before = latestAssistant(sessionOf(seeded.id))
+  assert.equal(canContinueProviderReply(before), true)
+  continueReply(seeded.id, 'a1')
+  await waitForIdle(seeded.id)
   assert.equal(fake.calls.length, 1)
+  const after = latestAssistant(sessionOf(seeded.id))
+  assert.equal(after.id, 'a1')
+  assert.equal(after.status, 'done')
+  assert.equal(replyText(after), '截断正文续写成功')
+  assert.equal(after.prefix, false)
+})
+
+test('供应端点失败后可以重新生成：旧失败回答与已到达正文仍保留，新版本成功', async () => {
+  enableProvider()
+  let call = 0
+  const fake = installFakeEngine({
+    run: async (_call, source) => {
+      call += 1
+      if (call === 1) {
+        const broken = async function* (): AsyncGenerator<CoreSourceStreamEvent> {
+          yield { type: 'text', text: '旧的部分正文' }
+          throw new Error('stream broke')
+        }
+        return { source, events: broken() }
+      }
+      return {
+        source,
+        events: fromArray<CoreSourceStreamEvent>([
+          { type: 'text', text: '重新生成成功' },
+          { type: 'end', stopReason: 'end_turn' },
+        ]),
+      }
+    },
+  })
+  const sessionId = await sendAndWait('重新生成的提问')
+  const failed = latestAssistant(sessionOf(sessionId))
+  assert.equal(failed.status, 'error')
+  assert.equal(canContinueProviderReply(failed), true)
+  regenerateReply(sessionId, failed.id)
+  await waitForIdle(sessionId)
+  assert.equal(fake.calls.length, 2)
+  const newReply = latestAssistant(sessionOf(sessionId))
+  assert.notEqual(newReply.id, failed.id)
+  assert.equal(newReply.status, 'done')
+  assert.equal(replyText(newReply), '重新生成成功')
+  const oldReply = sessionOf(sessionId).messages.find(
+    (message) => message.role === 'assistant' && message.id === failed.id
+  )
+  assert.ok(oldReply?.role === 'assistant')
+  assert.equal(oldReply.status, 'error')
+  assert.equal(replyText(oldReply), '旧的部分正文')
   assert.equal(fetchCalls.length, 0)
-  const after = latestAssistant(sessionOf(forced.id))
-  assert.equal(after.status, 'stopped')
-  assert.equal(replyText(after), '截断正文')
-  assert.equal(useChatStore.getState().streaming[forced.id], undefined)
 })
 
 test('供应端点 content_filter 的 refusal 保留已到达正文与结束原因，并输出供应端点拒绝提示', async () => {

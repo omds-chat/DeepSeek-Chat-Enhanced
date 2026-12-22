@@ -5,11 +5,12 @@
  */
 import type { PluginEngine } from '../../components/dsc-plugin-engine/index.js'
 
-/** 主聊天只需引擎的三个宿主方法，便于测试注入假引擎 */
+/** 主聊天只需引擎的宿主方法，便于测试注入假引擎；模型列表入口可选以兼容旧夹具 */
 export type MainChatProviderEngine = Pick<
   PluginEngine,
   'hostProviderText' | 'providersReady' | 'sourceRegistry'
->
+> &
+  Partial<Pick<PluginEngine, 'hostProviderModels'>>
 
 export type ProviderEngineLoader = () => Promise<MainChatProviderEngine | null>
 
