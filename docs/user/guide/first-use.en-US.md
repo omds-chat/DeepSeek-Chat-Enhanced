@@ -29,10 +29,10 @@ API Keys are issued and managed by the DeepSeek platform. DeepSeek-Chat-Enhanced
 - When you open the page for the first time with neither a saved DeepSeek API Key nor a usable provider route, the app opens the "Connect a model to start chatting" window. Existing usable credentials do not trigger repeated prompts.
 - The window puts the DeepSeek API Key, registered compatible endpoints, connectivity tests, failure reasons, and repair hints in one flow. Settings → Model setup opens the same configuration.
 - DeepSeek key: paste the API Key and click Test and save. The app tests it with the models list endpoint and saves it only after the test passes. On failure, the area below the input shows the reason, a repair hint, and redacted details. A saved key can be retested with Test connection.
-- Compatible endpoints: the available registered candidates are listed below. Choose an endpoint, enter a model id supported by it, and click Test endpoint connection. The test sends a very short text generation request through the host to the selected endpoint and may consume a small amount of quota; the result only represents this test.
+- Compatible endpoints: the available registered candidates are listed below. After choosing an endpoint, you can load its model list and pick a model or enter a model id manually, then click Test endpoint connection. The test sends a very short text generation request through the host to the selected endpoint and may consume a small amount of quota; the result only represents this test.
 - A connectivity test does not turn the main chat provider endpoint on or off and never reroutes chat silently. Main chat switches to the endpoint only after you explicitly turn on the switch in the Main chat provider endpoint area with an active endpoint and model selected. Turning the switch off restores the built-in DeepSeek connection.
 - If the window has been closed, or you want to change the configuration later, use the settings entry or go to Settings → Model setup. The Change API Key action on an invalid-key chat notice opens here too. If the page is reopened without usable credentials, sending a message opens the window again.
-- You cannot send messages without a saved DeepSeek API Key or an enabled usable provider endpoint. Attachments still require a DeepSeek API Key; the current main chat provider endpoint supports plain text only and does not support attachments, Smart search, continue generation, automatic titles, or usage accounting.
+- You cannot send messages without a saved DeepSeek API Key or an enabled usable provider endpoint. Attachments still require a DeepSeek API Key; the current main chat provider endpoint supports plain text only and does not support attachments, Smart search, or usage accounting; reasoning returned by the endpoint is still shown. When a reply stops or fails, arrived text and reasoning are kept so you can regenerate, and replies with arrived text can use Continue generation. Provider endpoints do not support native prefix continuation: Continue generation resends the arrived text as context, so the reply may repeat itself or change style. The first non-empty title comes from the endpoint or is generated locally from the first line of the question.
 
 ## Recommended: dsc-provider-switch
 
@@ -40,9 +40,9 @@ First-run model setup recommends `dsc-provider-switch`. It registers compatible 
 
 1. Click Open plugin panel in the setup, find `dsc-provider-switch` under Internal plugins, then install and enable it. The app does not install, enable, or upgrade it automatically.
 2. In Installed, open the plugin details and fill in the API keys, baseUrl values, and enable switches for the built-in or custom compatible endpoints you need.
-3. Return to Settings → Model setup, choose the newly registered OpenAI-compatible endpoint, enter a model id, and test it. Rerouting is still controlled by the host's Main chat provider endpoint switch; the plugin's own preferred endpoint does not rewrite the host routing setting.
+3. Return to Settings → Model setup, choose the newly registered OpenAI-compatible endpoint, pick a model from the endpoint model list or enter a model id manually, and test it. Rerouting is still controlled by the host's Main chat provider endpoint switch; the plugin's own preferred endpoint does not rewrite the host routing setting.
 
-The host currently lists only OpenAI-compatible (`openai-chat`) endpoints that declare plain text generation (`text.generate`) as main chat candidates. Anthropic-format endpoints or endpoints that only declare a models list do not appear in the candidates.
+The host currently lists only OpenAI-compatible (`openai-chat`) endpoints that declare plain text generation (`text.generate`) as main chat candidates. Anthropic-format endpoints or endpoints that only declare a models list do not appear in the candidates. A dropdown model list is available only when the endpoint also declares `models.list`; if it is undeclared or loading fails, you can still enter a model id manually.
 
 ## Where credentials are stored and security
 
@@ -73,6 +73,16 @@ Settings → Data provides export and import for user preferences, separate from
 - Import rules: after you choose an exported file in Settings → Data, the app validates the format, version, and every field, then lists in place which preferences confirming will overwrite. Only clicking Import writes all seven preferences and overwrites the current settings; Cancel or letting the confirmation wait expire leaves all current settings unchanged. A file that fails validation is never partially applied.
 - Version compatibility: this version accepts only files with `version` set to `1`. Files exported by a newer version are rejected with a notice and do not change current settings. Importing never reads or changes the API Key, chat history, plugins, asset packages, provider endpoint settings, or other local data.
 - Location follows the existing browser-language rules on import: a Chinese browser keeps the province and city for a CN location and otherwise does not keep it; a non-Chinese browser keeps only the region.
+
+## Full export and import
+
+Settings → Data also provides Full export (without keys) and Full import for backing up and restoring a broader set of non-secret data. The user preference export and import in the previous section handles only the seven preferences; do not confuse the two.
+
+- Exported scope: chats, images, the seven user preferences, non-secret host configuration, the installed plugin list and code, plugin data and settings, and humanization assets. A full import restores this scope; to restore only preferences, use the preference import in the previous section.
+- Keys excluded: export does not read API Keys or endpoint credentials and does not write them into the backup. There is currently no encrypted key export; a backup cannot be used to migrate or restore these keys.
+- Trusted sources: a full backup may contain plugin data and settings, which may include sensitive content saved by plugins; restored plugin code should also come only from a trusted source. Import only backups you trust.
+- Import and rollback: after you choose a backup, the app validates it in chunks and, only after validation passes, asks you to confirm overwriting current data. Nothing is written until you confirm; cancelling the confirmation does not import. If writing fails, the app performs a compensating rollback to restore the data from before the import.
+- Refresh after restore: restored installed plugins and humanization assets require a page refresh to load; do not assume they are loaded before refreshing.
 
 ## Next steps
 
