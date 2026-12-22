@@ -17,6 +17,7 @@ import {
   ensureApiKey,
   ensureChatCredentials,
   hasChatCredentials,
+  openModelSetup,
   openSettings,
   selectSettingsSection,
   useSettingsDialog,
@@ -71,7 +72,7 @@ afterEach(() => {
 test('selectSettingsSection 只切换分组，不改弹窗开关与当前面板', () => {
   useSettingsDialog.setState({ open: true, section: 'general' })
   usePluginView.setState({ activePanelId: 'plugins' })
-  const sections: SettingsSection[] = ['data', 'plugins', 'general']
+  const sections: SettingsSection[] = ['model', 'data', 'plugins', 'general']
 
   for (const section of sections) {
     selectSettingsSection(section)
@@ -88,7 +89,7 @@ test('selectSettingsSection 只切换分组，不改弹窗开关与当前面板'
 })
 
 test('openSettings 切换分组、激活 settings 面板并关闭移动端抽屉', () => {
-  const sections: SettingsSection[] = ['general', 'data', 'plugins']
+  const sections: SettingsSection[] = ['model', 'general', 'data', 'plugins']
 
   for (const section of sections) {
     usePluginView.setState({ activePanelId: 'plugins' })
@@ -117,6 +118,25 @@ test('closeSettings 只将弹窗开关置为 false，保留分组与当前面板
   usePluginView.setState({ activePanelId: 'settings' })
   closeSettings()
   assert.deepEqual(useSettingsDialog.getState(), { open: false, section: 'plugins' })
+  assert.equal(usePluginView.getState().activePanelId, 'settings')
+})
+
+test('无 Key 且无可用端点时 ensureChatCredentials 弹出首次模型配置', async () => {
+  useSettings.setState({ apiKey: null, chatProvider: { ...originalChatProvider } })
+  useSettingsDialog.setState({ open: false, section: 'general' })
+  assert.equal(await ensureChatCredentials(), false)
+  assert.deepEqual(useSettingsDialog.getState(), { open: true, section: 'general' })
+})
+
+test('关闭首次配置后可从设置重新进入同一模型配置', async () => {
+  useSettings.setState({ apiKey: null, chatProvider: { ...originalChatProvider } })
+  useSettingsDialog.setState({ open: false, section: 'general' })
+  assert.equal(await ensureChatCredentials(), false)
+  assert.equal(useSettingsDialog.getState().open, true)
+  closeSettings()
+  assert.equal(useSettingsDialog.getState().open, false)
+  openModelSetup()
+  assert.deepEqual(useSettingsDialog.getState(), { open: false, section: 'model' })
   assert.equal(usePluginView.getState().activePanelId, 'settings')
 })
 

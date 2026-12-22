@@ -136,7 +136,7 @@ export const en = {
     'Browsers may block mixed content: on an https page, requests to LAN http endpoints are blocked outright, so this only works for local development or http pages',
   settingsChatProviderTitle: 'Main chat provider endpoint (experimental)',
   settingsChatProviderDescription:
-    'The built-in DeepSeek direct connection stays the default. Main chat switches to a provider endpoint only after you turn on the experimental switch below, choose an active endpoint, and enter a model; turning the switch off restores the built-in path.',
+    'The built-in DeepSeek direct connection stays the default. You can test a registered endpoint first; main chat switches to a provider endpoint only after you explicitly turn on the experimental switch below, choose an active endpoint, and enter a model. Turning the switch off restores the built-in path, and testing alone never reroutes chat.',
   settingsChatProviderExperimental: 'Enable experimental provider endpoint',
   settingsChatProviderExperimentalHint:
     'Experimental provider endpoints support plain text only: no attachments, smart search, continue generation, automatic titles, or token usage. Reasoning returned by the endpoint is still shown, but the DeepThink switch has no effect. Enabling the experimental switch turns off smart search.',
@@ -149,7 +149,7 @@ export const en = {
     'Enter a model id supported by the endpoint, e.g. gpt-4o-mini',
   settingsChatProviderLoading: 'Loading provider endpoints...',
   settingsChatProviderNoCandidates:
-    'There is no active openai-chat endpoint declaring text.generate. Install and enable a plugin that provides one and finish configuring the endpoint in its plugin settings first.',
+    'There is no active openai-chat endpoint declaring text.generate. Install and enable dsc-provider-switch or another plugin that provides a compatible endpoint, then finish configuring the endpoint in its plugin settings.',
   settingsChatProviderIncomplete:
     'The experimental switch is on, but no available endpoint and model are selected yet; main chat still uses the built-in DeepSeek direct connection.',
   settingsChatProviderActive:
@@ -159,27 +159,104 @@ export const en = {
   settingsChatProviderNoDeepSeekHint:
     'This choice is independent of the plugin own preferred settings and never rewrites them. If the endpoint becomes unavailable, choose again here; other endpoints are not selected silently.',
   settingDialogAsideGeneralOptionLabel: 'General',
+  settingDialogAsideModelOptionLabel: 'Model setup',
   settingDialogAsideDataOptionLabel: 'Data',
   avatarMenuSettingsDialogThemeItemLabel: 'Theme',
   avatarMenuSettingsDialogThemeSelectLightOption: 'Light',
   avatarMenuSettingsDialogThemeSelectDarkOption: 'Dark',
   avatarMenuSettingsDialogThemeSelectSystemOption: 'System',
-  apiKeyDialogTitle: 'Enter your DeepSeek API Key',
   apiKeyStart: 'DeepSeek API Key',
   apiKeyEdit: 'Edit API Key',
   apiKeyPlaceholder: 'Enter your DeepSeek API Key',
   apiKeyDeepSeekHint:
-    'This version generates replies through the DeepSeek API service and needs your own DeepSeek API Key.',
+    'By default, main chat generates replies through the DeepSeek API service and needs your own DeepSeek API Key. You can instead use a registered compatible endpoint below; chat still uses DeepSeek unless the main chat provider endpoint is enabled.',
   apiKeyGetLink: 'Get one on the DeepSeek platform',
   apiKeyCostHint:
-    'Usage consumes your DeepSeek account balance or quota; fees follow DeepSeek pricing and do not go through omds-chat. The API key is kept only in this browser. If you cannot get one now, close this window and try again later in Settings → Data. You cannot send messages without an API key.',
-  apiKeyVerifying: 'Verifying...',
+    'Usage consumes your DeepSeek account balance or quota; fees follow DeepSeek pricing and do not go through omds-chat. The API key is kept only in this browser. If you cannot get one now, close this window and continue later in Settings → Model setup. You cannot send messages without a saved DeepSeek API key or an enabled available provider endpoint.',
+  apiKeyVerifying: 'Testing connection...',
   confirm: 'Confirm',
-  apiKeyInvalid:
-    'Invalid API Key. Check that you copied the whole key, or create a new one on the DeepSeek platform and try again.',
-  apiKeyNetworkError: 'Network request failed. Check your network connection and try again.',
-  apiKeyVerificationFailed:
-    'Verification failed: {message}. Try again later, or check the API key and account status on the DeepSeek platform.',
+  modelSetupDialogTitle: 'Connect a model to start chatting',
+  modelSetupIntro:
+    'Connect one model source first: enter a DeepSeek API Key or choose a registered compatible endpoint. Main chat still uses DeepSeek by default and only reroutes after you explicitly turn on the Main chat provider endpoint switch.',
+  modelSetupDeepSeekTitle: 'Use DeepSeek (default)',
+  modelSetupLaterHint: 'You can resume later in Settings → Model setup.',
+  modelSetupRecommendationTitle: 'Recommended: dsc-provider-switch',
+  modelSetupRecommendationDescription:
+    'dsc-provider-switch registers compatible endpoints with this app and stores endpoint addresses and API keys in its plugin settings. This app does not install, enable, or upgrade it automatically, and never reads keys saved by the plugin.',
+  modelSetupRecommendationStepInstall:
+    'Open the plugin panel, find dsc-provider-switch under Internal plugins, then install and enable it.',
+  modelSetupRecommendationStepConfigure:
+    'Open the plugin details and enter the endpoint API Key and optional custom baseUrl.',
+  modelSetupRecommendationStepTest:
+    'Return here to choose the registered OpenAI-compatible endpoint, enter a model, and test it. Rerouting is still controlled by the Main chat provider endpoint switch below.',
+  modelSetupOpenPlugins: 'Open plugin panel',
+  modelSetupOpenSettings: 'Set up later in Settings',
+  modelConnectionTestAndSave: 'Test and save',
+  modelConnectionRetestDeepSeek: 'Test connection',
+  modelConnectionTesting: 'Testing connection...',
+  modelConnectionSuccessDeepSeek: 'Connection successful. The DeepSeek API Key works.',
+  modelConnectionTestEndpoint: 'Test endpoint connection',
+  modelConnectionSuccessEndpoint: 'Connection successful. The selected endpoint responded.',
+  modelConnectionEndpointTestHint:
+    'Testing does not turn the main chat provider endpoint on or off and does not change the current route. The test sends a very short text generation request to the selected endpoint and may consume a small amount of quota.',
+  modelConnectionFailurePrefix: 'Reason: ',
+  modelConnectionHintPrefix: 'How to fix: ',
+  modelConnectionDetailPrefix: 'Details: ',
+  modelConnectionReasonApiKeyMissing: 'No DeepSeek API Key has been entered.',
+  modelConnectionReasonInvalidKey: 'The API Key is invalid or cannot access the service.',
+  modelConnectionReasonNetwork: 'The network request failed before a response arrived.',
+  modelConnectionReasonInsufficientBalance: 'The account balance or quota is insufficient.',
+  modelConnectionReasonRateLimited: 'Too many requests; the service is rate limiting calls.',
+  modelConnectionReasonServer: 'The model service is temporarily unavailable.',
+  modelConnectionReasonBadRequest: 'The endpoint rejected the test request.',
+  modelConnectionReasonNotFound: 'The endpoint or model was not found.',
+  modelConnectionReasonProtocol: 'The endpoint response does not match the compatible protocol.',
+  modelConnectionReasonEndpointMissing: 'No provider endpoint is selected.',
+  modelConnectionReasonModelMissing: 'No model id has been entered.',
+  modelConnectionReasonSourceUnavailable: 'The selected endpoint is currently unavailable.',
+  modelConnectionReasonCredentialMissing: 'The selected endpoint has no API Key configured.',
+  modelConnectionReasonCredentialStale:
+    'The endpoint address changed, so the old API Key cannot be reused.',
+  modelConnectionReasonCredentialRejected: 'The endpoint rejected the API Key.',
+  modelConnectionReasonCapabilityUnimplemented:
+    'This version has not connected text generation for that endpoint yet.',
+  modelConnectionReasonTimeout: 'The connection test timed out.',
+  modelConnectionReasonUnknown: 'The connection test failed.',
+  modelConnectionHintApiKeyMissing: 'Paste the complete DeepSeek API Key and try again.',
+  modelConnectionHintInvalidKey:
+    'Check that the whole API Key was copied with no extra spaces; if needed, create a new one on the DeepSeek platform and try again.',
+  modelConnectionHintNetwork: 'Check your network connection, proxy, or firewall and try again.',
+  modelConnectionHintInsufficientBalance: 'Top up on the DeepSeek platform and try again.',
+  modelConnectionHintRateLimited:
+    'Try again later and check your account quota and call rate limits.',
+  modelConnectionHintServer:
+    'Try again later; if it keeps failing, check the DeepSeek service status.',
+  modelConnectionHintBadRequest:
+    'Check the model id and make sure the endpoint supports that model and the test request.',
+  modelConnectionHintNotFound:
+    'Check the endpoint Base URL, protocol path, and model id, and make sure the model is available to this account.',
+  modelConnectionHintProtocol:
+    'Make sure the Base URL points to a compatible endpoint that supports streaming text generation.',
+  modelConnectionHintEndpointMissing: 'Choose a registered endpoint from the candidates below.',
+  modelConnectionHintModelMissing:
+    'Enter a model id supported by the endpoint, then test the connection.',
+  modelConnectionHintSourceUnavailable:
+    'Make sure the plugin providing the endpoint is installed and enabled, then choose it again in Settings → Model setup.',
+  modelConnectionHintCredentialMissing:
+    'Open the plugin panel → Installed, open the plugin that provides the endpoint, enter the API Key for that endpoint, and test again.',
+  modelConnectionHintCredentialStale:
+    'The endpoint address changed. Enter the API Key again for the current address in the plugin details.',
+  modelConnectionHintCredentialRejected:
+    'Check whether the endpoint API Key is correct and can access the selected model; create a new key if needed.',
+  modelConnectionHintCapabilityUnimplemented:
+    'That endpoint cannot be used for main chat text generation yet. Use another registered endpoint or a DeepSeek API Key.',
+  modelConnectionHintTimeout:
+    'Check your network and whether the endpoint is reachable, then retry; if it is slow, confirm its configuration in the plugin settings first.',
+  modelConnectionHintUnknown: 'Check the endpoint configuration and plugin logs, then retry.',
+  modelConnectionHintEndpointUnreachable:
+    'Check the endpoint Base URL, network, and browser cross-origin restrictions. For a LAN http endpoint used in local development, turn on the matching switch in General and make sure the page itself allows it.',
+  modelConnectionHintEndpointProtocol:
+    'Check that the Base URL, protocol format, and endpoint path match, and that the endpoint supports streaming text generation.',
   historyImport: 'Import chat history',
   historyImportConfirm: 'Import',
   historyImportConfirmDescription:

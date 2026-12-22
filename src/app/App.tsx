@@ -101,7 +101,7 @@ export const App = () => {
 
   useEffect(() => {
     void initChat()
-    // 首次打开在设置里输入 API Key；显式启用且来源可用的供应端点路由不要求宿主 Key
+    // 首次打开进入模型配置；显式启用且来源可用的供应端点路由不要求宿主 Key
     void ensureChatCredentials()
   }, [])
 

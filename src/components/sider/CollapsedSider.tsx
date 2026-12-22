@@ -46,7 +46,7 @@ export const CollapsedSider = () => {
           icon={<IconSettingsOutline16 />}
           tooltip={t('settings')}
           aria-current={settingsCurrent ? 'page' : undefined}
-          onClick={() => openSettings('general')}
+          onClick={() => openSettings('model')}
         />
       </div>
     </div>

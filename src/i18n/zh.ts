@@ -123,7 +123,7 @@ export const zh = {
     '浏览器可能拦截混合内容：页面为 https 时，对局域网 http 的请求会被浏览器直接阻断，只能用于本地开发或 http 页面',
   settingsChatProviderTitle: '主聊天供应端点（实验）',
   settingsChatProviderDescription:
-    '默认保持内置 DeepSeek 直连不变。只有显式开启下方实验开关，并选择已生效端点、填写模型后，主聊天才会改道到该供应端点；关闭开关即恢复内置直连。',
+    '默认保持内置 DeepSeek 直连不变。可以先测试已登记端点；只有显式开启下方实验开关，并选择已生效端点、填写模型后，主聊天才会改道到该供应端点。关闭开关即恢复内置直连，测试本身不会改道。',
   settingsChatProviderExperimental: '启用实验性供应端点',
   settingsChatProviderExperimentalHint:
     '实验性供应端点仅支持纯文本：无附件、无智能搜索、无继续生成、无自动标题、无 token 用量；端点返回的思考内容仍可显示，但深度思考开关不生效。开启实验开关时会关闭智能搜索开关。',
@@ -135,7 +135,7 @@ export const zh = {
   settingsChatProviderModelPlaceholder: '输入端点支持的模型 id，例如 gpt-4o-mini',
   settingsChatProviderLoading: '正在读取供应端点…',
   settingsChatProviderNoCandidates:
-    '当前没有声明了 text.generate 的 openai-chat 生效端点。请先安装并启用对应插件，并在插件设置中完成端点配置。',
+    '当前没有声明了 text.generate 的 openai-chat 生效端点。请先安装并启用 dsc-provider-switch 或其它提供兼容端点的插件，并在插件设置中完成端点配置。',
   settingsChatProviderIncomplete:
     '实验开关已开启，但尚未选择可用端点或填写模型；此时主聊天仍走内置 DeepSeek 直连。',
   settingsChatProviderActive:
@@ -145,25 +145,97 @@ export const zh = {
   settingsChatProviderNoDeepSeekHint:
     '此选择独立于插件自带的首选设置，不会自动改写它；端点不可用时要回到这里重新选择，不会静默换到其他端点。',
   settingDialogAsideGeneralOptionLabel: '通用设置',
+  settingDialogAsideModelOptionLabel: '模型配置',
   settingDialogAsideDataOptionLabel: '数据管理',
   avatarMenuSettingsDialogThemeItemLabel: '主题',
   avatarMenuSettingsDialogThemeSelectLightOption: '浅色',
   avatarMenuSettingsDialogThemeSelectDarkOption: '深色',
   avatarMenuSettingsDialogThemeSelectSystemOption: '跟随系统',
-  apiKeyDialogTitle: '填写 DeepSeek API Key',
   apiKeyStart: 'DeepSeek API Key',
   apiKeyEdit: '修改 API Key',
   apiKeyPlaceholder: '请输入 DeepSeek API Key',
-  apiKeyDeepSeekHint: '当前版本通过 DeepSeek 的 API 服务生成回答，需要你自己的 DeepSeek API Key。',
+  apiKeyDeepSeekHint:
+    '主聊天默认通过 DeepSeek 的 API 服务生成回答，需要你自己的 DeepSeek API Key。也可以改用下方已登记的兼容端点；未启用主聊天供应端点时仍走 DeepSeek。',
   apiKeyGetLink: '前往 DeepSeek 开放平台获取',
   apiKeyCostHint:
-    '使用会消耗 DeepSeek 账户的额度或余额，计费以 DeepSeek 的规则为准，费用不经过 omds-chat。API Key 只保存在当前浏览器中；如果暂时拿不到，可以先关闭本窗口，稍后在「设置 → 数据管理」里重新填写；没有 API Key 时无法发送消息。',
-  apiKeyVerifying: '正在验证...',
+    '使用会消耗 DeepSeek 账户的额度或余额，计费以 DeepSeek 的规则为准，费用不经过 omds-chat。API Key 只保存在当前浏览器中；如果暂时拿不到，可以先关闭本窗口，稍后在「设置 → 模型配置」里继续。未保存 DeepSeek API Key 且未启用可用的供应端点时无法发送消息。',
+  apiKeyVerifying: '正在测试连接...',
   confirm: '确定',
-  apiKeyInvalid: 'API Key 无效，请检查是否复制完整，或前往 DeepSeek 开放平台重新创建后重试',
-  apiKeyNetworkError: '网络请求失败，请检查网络连接后重试',
-  apiKeyVerificationFailed:
-    '校验失败：{message}。请稍后重试，或前往 DeepSeek 开放平台检查 API Key 与账户状态',
+  modelSetupDialogTitle: '连接模型，开始对话',
+  modelSetupIntro:
+    '先连接一种模型来源：填写 DeepSeek API Key，或选择已登记的兼容端点。主聊天默认仍走 DeepSeek，只有你明确开启「主聊天供应端点」开关才会改道。',
+  modelSetupDeepSeekTitle: '使用 DeepSeek（默认）',
+  modelSetupLaterHint: '关闭后仍可从「设置 → 模型配置」继续。',
+  modelSetupRecommendationTitle: '推荐能力：dsc-provider-switch',
+  modelSetupRecommendationDescription:
+    'dsc-provider-switch 能向本应用登记兼容端点，并在插件设置中保存端点地址与 API Key。本应用不会自动安装、启用或升级它，也不会读取插件保存的密钥。',
+  modelSetupRecommendationStepInstall:
+    '打开插件面板，在「内部插件」中找到 dsc-provider-switch，安装并启用。',
+  modelSetupRecommendationStepConfigure:
+    '打开该插件详情，填写端点 API Key 和可选的自定义 baseUrl。',
+  modelSetupRecommendationStepTest:
+    '回到这里选择已登记的 OpenAI 兼容端点、填写模型并测试；是否改道仍由下方「主聊天供应端点」开关决定。',
+  modelSetupOpenPlugins: '打开插件面板',
+  modelSetupOpenSettings: '稍后在设置中配置',
+  modelConnectionTestAndSave: '测试并保存',
+  modelConnectionRetestDeepSeek: '测试连接',
+  modelConnectionTesting: '正在测试连接...',
+  modelConnectionSuccessDeepSeek: '连接成功，DeepSeek API Key 可用。',
+  modelConnectionTestEndpoint: '测试端点连通性',
+  modelConnectionSuccessEndpoint: '连接成功，所选端点可以响应。',
+  modelConnectionEndpointTestHint:
+    '测试不会开启或关闭主聊天供应端点，也不会改变当前路由。测试会向所选端点发送一条很短的文本生成请求，可能消耗少量额度。',
+  modelConnectionFailurePrefix: '失败原因：',
+  modelConnectionHintPrefix: '修复建议：',
+  modelConnectionDetailPrefix: '详细信息：',
+  modelConnectionReasonApiKeyMissing: '尚未填写 DeepSeek API Key。',
+  modelConnectionReasonInvalidKey: 'API Key 无效或无权访问该服务。',
+  modelConnectionReasonNetwork: '网络请求失败，未收到服务响应。',
+  modelConnectionReasonInsufficientBalance: '账户余额或额度不足。',
+  modelConnectionReasonRateLimited: '请求过于频繁，已被限流。',
+  modelConnectionReasonServer: '模型服务暂时不可用。',
+  modelConnectionReasonBadRequest: '端点拒绝了测试请求。',
+  modelConnectionReasonNotFound: '端点或模型不存在。',
+  modelConnectionReasonProtocol: '端点响应不符合兼容协议。',
+  modelConnectionReasonEndpointMissing: '尚未选择供应端点。',
+  modelConnectionReasonModelMissing: '尚未填写模型 id。',
+  modelConnectionReasonSourceUnavailable: '所选端点当前不可用。',
+  modelConnectionReasonCredentialMissing: '所选端点尚未配置 API Key。',
+  modelConnectionReasonCredentialStale: '端点地址已变化，旧 API Key 不能复用。',
+  modelConnectionReasonCredentialRejected: '端点拒绝了 API Key。',
+  modelConnectionReasonCapabilityUnimplemented: '当前版本尚未接通该端点的文本生成。',
+  modelConnectionReasonTimeout: '连接测试超时。',
+  modelConnectionReasonUnknown: '连接测试失败。',
+  modelConnectionHintApiKeyMissing: '请粘贴完整的 DeepSeek API Key 后重试。',
+  modelConnectionHintInvalidKey:
+    '检查 API Key 是否复制完整、首尾没有多余空格；必要时到 DeepSeek 开放平台重新创建后再试。',
+  modelConnectionHintNetwork: '检查网络连接、代理或防火墙后重试。',
+  modelConnectionHintInsufficientBalance: '前往 DeepSeek 开放平台充值后重试。',
+  modelConnectionHintRateLimited: '稍后重试，并检查账户额度与调用频率限制。',
+  modelConnectionHintServer: '稍后重试；若持续失败，请查看 DeepSeek 服务状态。',
+  modelConnectionHintBadRequest: '核对模型 id 是否正确，并确认端点支持该模型与测试请求。',
+  modelConnectionHintNotFound:
+    '核对端点 Base URL、协议路径与模型 id，并确认该模型在当前账户可用。',
+  modelConnectionHintProtocol: '确认 Base URL 指向兼容端点，且端点支持流式文本生成。',
+  modelConnectionHintEndpointMissing: '在下方候选中选择一个已登记端点。',
+  modelConnectionHintModelMissing: '填写端点支持的模型 id，再测试连接。',
+  modelConnectionHintSourceUnavailable:
+    '确认提供该端点的插件已安装并启用，再回到「设置 → 模型配置」重新选择。',
+  modelConnectionHintCredentialMissing:
+    '打开插件面板 → 已安装，进入提供该端点的插件详情，填写对应端点的 API Key 后再测试。',
+  modelConnectionHintCredentialStale:
+    '端点地址已变更，请在该插件详情中为当前地址重新填写 API Key。',
+  modelConnectionHintCredentialRejected:
+    '检查端点 API Key 是否正确、是否有权访问所选模型；必要时重新创建密钥。',
+  modelConnectionHintCapabilityUnimplemented:
+    '该端点当前不能用于主聊天文本生成，请改用其他已登记端点或 DeepSeek API Key。',
+  modelConnectionHintTimeout:
+    '检查网络或端点是否可达后重试；若端点较慢，请先在插件设置中确认配置。',
+  modelConnectionHintUnknown: '检查端点配置与插件日志后重试。',
+  modelConnectionHintEndpointUnreachable:
+    '检查端点 Base URL、网络与浏览器跨域限制；若为本地开发使用的局域网 http，请在「通用设置」开启对应开关，并确认页面本身允许。',
+  modelConnectionHintEndpointProtocol:
+    '确认 Base URL、协议格式与端点路径匹配，且端点支持流式文本生成。',
   historyImport: '导入历史对话',
   historyImportConfirm: '确认导入',
   historyImportConfirmDescription: '上传的历史对话会覆盖当前所有对话记录，是否确认导入？',

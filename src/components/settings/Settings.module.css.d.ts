@@ -31,6 +31,7 @@ declare const styles: {
   readonly "themeOptionSelected": string;
   readonly "description": string;
   readonly "chatProvider": string;
+  readonly "chatProviderEmbedded": string;
   readonly "chatProviderHead": string;
   readonly "chatProviderSwitchRow": string;
   readonly "chatProviderSwitchText": string;
@@ -40,6 +41,19 @@ declare const styles: {
   readonly "chatProviderNote": string;
   readonly "chatProviderWarning": string;
   readonly "chatProviderFootnotes": string;
+  readonly "chatProviderTest": string;
+  readonly "connectionActions": string;
+  readonly "connectionNotice": string;
+  readonly "connectionSuccess": string;
+  readonly "connectionFailure": string;
+  readonly "connectionDetail": string;
+  readonly "modelSetup": string;
+  readonly "modelSetupIntro": string;
+  readonly "modelSetupSection": string;
+  readonly "modelSetupTitle": string;
+  readonly "modelSetupSteps": string;
+  readonly "modelSetupActions": string;
+  readonly "modelSetupFooter": string;
   readonly "error": string;
   readonly "apiKey": string;
   readonly "apiKeySaved": string;

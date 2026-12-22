@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   IconCloseOutline16,
   IconDarkOutline16,
@@ -7,6 +7,7 @@ import {
   IconDownloadOutline16,
   IconFollowsystemOutline16,
   IconLightOutline16,
+  IconLinkOutline16,
   IconLoadingOutline16,
   IconPluginOutline16,
   IconSettingsOutline16,
@@ -25,14 +26,11 @@ import {
   applyPreferences,
   isChineseBrowser,
   setAllowLanHttp,
-  setChatProvider,
   setLocale,
   setLocation,
-  setSearch,
   setThemePreference,
   setTtsVoice,
   useSettings,
-  resolveChatProviderRoute,
   type ThemePreference,
 } from '../../services/settings.js'
 import {
@@ -58,7 +56,7 @@ import { IconButton } from '../base/IconButton.js'
 import { Select } from '../base/Select.js'
 import { showToast } from '../base/toastState.js'
 import { MobileHeader } from '../session/MobileHeader.js'
-import { ApiKeyConfirm, ApiKeyField, useApiKeyEditor } from './ApiKeyField.js'
+import { ModelSetup } from './ModelSetup.js'
 import {
   selectSettingsSection,
   useSettingsDialog,
@@ -69,12 +67,6 @@ import { settingsPages } from '../plugins/slotProjection.js'
 import { useSlotRegistry } from '../plugins/useSlotRegistry.js'
 import { useSlotHostContext } from '../plugins/useSlotHostContext.js'
 import { selectPanel } from '../plugins/pluginViewState.js'
-import { getPluginEngine, type PluginEngine } from '../dsc-plugin-engine/index.js'
-import {
-  canEnableChatProvider,
-  chatProviderCandidateLabel,
-  selectChatProviderCandidates,
-} from '../../services/chat/providerSettings.js'
 import styles from './Settings.module.css'
 
 /** 二次确认的保持时间（毫秒），与插件页的更新确认同一节奏 */
@@ -97,7 +89,6 @@ export const SettingsPage = ({
   const isMobile = useIsMobile()
   // 分组存在 store 里: 打开设置的调用方(侧边栏、401 提示)指定落到哪一组
   const section = useSettingsDialog((state) => state.section)
-  const apiKeyEditor = useApiKeyEditor()
   const historyImport = useHistoryImport()
   const historyDelete = useHistoryDelete()
   const replacingHistory = useChatStore((state) => state.importingHistory)
@@ -161,27 +152,26 @@ export const SettingsPage = ({
           ))}
         </div>
         <div ref={contentRef} role="tabpanel" className={styles.content}>
-          {section === 'general' ? (
+          {section === 'model' ? (
+            <ModelSetup variant="settings" />
+          ) : section === 'general' ? (
             <>
               <ThemeSetting />
               <LocaleSetting />
               <TtsVoiceSetting />
               <LocationSetting />
               <SourceLanHttpSetting />
-              <ChatProviderSetting />
             </>
           ) : section === 'plugins' ? (
             <SettingsPluginPages />
           ) : (
             <>
-              <ApiKeyField editor={apiKeyEditor} />
               <ImportHistory historyImport={historyImport} disabled={historyBusy} />
               <ExportHistory disabled={historyBusy} />
               <PreferencesExport disabled={historyBusy} />
               <PreferencesImport disabled={historyBusy} />
               <DeleteAllSessions historyDelete={historyDelete} disabled={historyBusy} />
               <PluginDataSection />
-              {isMobile ? <ApiKeyConfirm editor={apiKeyEditor} /> : null}
             </>
           )}
         </div>
@@ -203,6 +193,7 @@ const baseSections: { value: SettingsSection; label: TranslationKey; icon: React
 const PLUGIN_SECTION: { value: SettingsSection; label: TranslationKey; icon: ReactNode } = {
   value: 'plugins',
   label: 'settingDialogAsidePluginsOptionLabel',
+  { value: 'model', label: 'settingDialogAsideModelOptionLabel', icon: <IconLinkOutline16 /> },
   icon: <IconPluginOutline16 />,
 }
 
@@ -502,202 +493,6 @@ const SourceLanHttpSetting = () => {
         </button>
       }
     />
-  )
-}
-
-const NOOP_SUBSCRIBE = () => () => undefined
-const ZERO_REVISION = () => 0
-
-/** 订阅供应端点注册表的声明变化，并等待引擎恢复完成；设置页据此刷新候选。 */
-const useChatProviderRegistry = () => {
-  const [engine, setEngine] = useState<PluginEngine | null>(() => getPluginEngine())
-  const [ready, setReady] = useState(false)
-
-  useEffect(() => {
-    if (engine !== null) {
-      return
-    }
-    // 正常启动时引擎先于渲染安装；晚安装的场景下一拍再取一次
-    const timer = window.setTimeout(() => setEngine(getPluginEngine()), 0)
-    return () => window.clearTimeout(timer)
-  }, [engine])
-
-  useEffect(() => {
-    if (engine === null) {
-      setReady(false)
-      return
-    }
-    let active = true
-    setReady(false)
-    void engine.providersReady().then(() => {
-      if (active) {
-        setReady(true)
-      }
-    })
-    return () => {
-      active = false
-    }
-  }, [engine])
-
-  useSyncExternalStore(
-    engine === null ? NOOP_SUBSCRIBE : engine.subscribeSourceRegistry,
-    engine === null ? ZERO_REVISION : engine.sourceRegistryRevision
-  )
-  return { registry: engine === null ? null : engine.sourceRegistry(), ready }
-}
-
-const CHAT_PROVIDER_MODEL_ID = 'chat-provider-model'
-
-/**
- * 主聊天供应端点（实验）：默认关闭，只有显式开启、端点仍在当前候选中且模型非空才改道。
- * 候选取当前生效注册表的 openai-chat text.generate 端点，并随声明变化刷新。
- */
-const ChatProviderSetting = () => {
-  const t = useTranslate()
-  const provider = useSettings((state) => state.chatProvider)
-  const { registry, ready } = useChatProviderRegistry()
-  const candidates = selectChatProviderCandidates(registry?.sources ?? [])
-  const [modelDraft, setModelDraft] = useState(provider.model)
-  useEffect(() => {
-    setModelDraft(provider.model)
-  }, [provider.model])
-  const route = resolveChatProviderRoute(provider)
-  const selectedSource = candidates.find((source) => source.id === provider.sourceId)
-  const sourceUnavailable = ready && provider.sourceId !== '' && selectedSource === undefined
-  const routeActive = route !== null
-  const canEnable = canEnableChatProvider(provider.sourceId, modelDraft, candidates)
-  const toggleDisabled = !provider.experimental && !canEnable
-  const options = candidates.map((source) => ({
-    value: source.id,
-    label: chatProviderCandidateLabel(source, registry?.owners),
-  }))
-
-  const commitModel = () => {
-    const next = modelDraft.trim()
-    const current = useSettings.getState().chatProvider
-    if (current.model !== next) {
-      setChatProvider({ ...current, model: next })
-    }
-    if (next !== modelDraft) {
-      setModelDraft(next)
-    }
-  }
-
-  const toggleExperimental = () => {
-    commitModel()
-    const current = useSettings.getState().chatProvider
-    if (current.experimental) {
-      setChatProvider({ ...current, experimental: false })
-      return
-    }
-    if (!canEnableChatProvider(current.sourceId, current.model, candidates)) {
-      return
-    }
-    setChatProvider({ ...current, experimental: true, mode: 'provider' })
-    // 智能搜索在供应端点下不可用：关闭遗留的开关，避免发送被 search-unsupported 拒绝
-    if (useSettings.getState().search) {
-      setSearch(false)
-    }
-  }
-
-  return (
-    <div className={styles.chatProvider}>
-      <div className={styles.chatProviderHead}>
-        <div className={styles.label}>{t('settingsChatProviderTitle')}</div>
-        <div className={styles.description}>{t('settingsChatProviderDescription')}</div>
-      </div>
-      <div className={styles.chatProviderSwitchRow}>
-        <div className={styles.chatProviderSwitchText}>
-          <div className={styles.chatProviderFieldLabel}>
-            {t('settingsChatProviderExperimental')}
-          </div>
-          <div className={styles.description}>{t('settingsChatProviderExperimentalHint')}</div>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={provider.experimental}
-          aria-label={t('settingsChatProviderExperimental')}
-          className={clsx(styles.switch, provider.experimental && styles.switchOn)}
-          disabled={toggleDisabled}
-          onClick={toggleExperimental}
-        >
-          <span className={styles.switchThumb} />
-        </button>
-      </div>
-      {!ready ? (
-        <div className={styles.chatProviderNote} role="status">
-          {t('settingsChatProviderLoading')}
-        </div>
-      ) : candidates.length === 0 ? (
-        <div className={styles.chatProviderNote}>{t('settingsChatProviderNoCandidates')}</div>
-      ) : null}
-      <div className={styles.chatProviderField}>
-        <div className={styles.chatProviderFieldLabel}>{t('settingsChatProviderSource')}</div>
-        <Select
-          ariaLabel={t('settingsChatProviderSource')}
-          value={provider.sourceId}
-          options={options}
-          placeholder={t('settingsChatProviderSourcePlaceholder')}
-          disabled={!ready || candidates.length === 0}
-          onChange={(value) => {
-            commitModel()
-            const current = useSettings.getState().chatProvider
-            setChatProvider({ ...current, mode: 'provider', sourceId: value })
-          }}
-        />
-        {sourceUnavailable ? (
-          <div className={styles.chatProviderWarning} role="status">
-            {t('settingsChatProviderSourceUnavailable', { sourceId: provider.sourceId })}
-          </div>
-        ) : null}
-      </div>
-      <div className={styles.chatProviderField}>
-        <label className={styles.chatProviderFieldLabel} htmlFor={CHAT_PROVIDER_MODEL_ID}>
-          {t('settingsChatProviderModel')}
-        </label>
-        <input
-          id={CHAT_PROVIDER_MODEL_ID}
-          className={styles.chatProviderInput}
-          type="text"
-          value={modelDraft}
-          placeholder={t('settingsChatProviderModelPlaceholder')}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(event) => {
-            const value = event.target.value
-            setModelDraft(value)
-            // 输入中间态（含行尾空格）先留在草稿；已是 trim 后的合法值就立即持久化
-            if (value === value.trim()) {
-              const current = useSettings.getState().chatProvider
-              if (current.model !== value) {
-                setChatProvider({ ...current, model: value })
-              }
-            }
-          }}
-          onBlur={commitModel}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              commitModel()
-            }
-          }}
-        />
-      </div>
-      {provider.experimental && !routeActive && ready ? (
-        <div className={styles.chatProviderWarning} role="status">
-          {t('settingsChatProviderIncomplete')}
-        </div>
-      ) : null}
-      {routeActive && provider.experimental && selectedSource !== undefined ? (
-        <div className={styles.chatProviderNote} role="status">
-          {t('settingsChatProviderActive')}
-        </div>
-      ) : null}
-      <div className={styles.chatProviderFootnotes}>
-        <div className={styles.description}>{t('settingsChatProviderCredentialsHint')}</div>
-        <div className={styles.description}>{t('settingsChatProviderNoDeepSeekHint')}</div>
-      </div>
-    </div>
   )
 }
 

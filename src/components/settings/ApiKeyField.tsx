@@ -3,6 +3,8 @@ import { IconEditOutline16 } from '../base/icons.js'
 import { useSettings } from '../../services/settings.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { IconButton } from '../base/IconButton.js'
+import { Button } from '../base/Button.js'
+import { ConnectionResultNotice } from './ConnectionNotice.js'
 import { useApiKeyForm } from './useApiKeyForm.js'
 import { useTranslate } from '../../i18n/index.js'
 import styles from './Settings.module.css'
@@ -11,8 +13,8 @@ import styles from './Settings.module.css'
 const API_KEY_PAGE_URL = 'https://platform.deepseek.com/api_keys'
 
 /**
- * API Key 的编辑状态：输入框与移动端底部的「确定」按钮共用。
- * onSaved 交给宿主收尾：首启弹窗用它自行关闭，设置页不传。
+ * API Key 的编辑状态：输入框与移动端底部的「测试并保存」按钮共用。
+ * onSaved 交给宿主收尾：设置页不传，首启弹窗也不关闭，留在同一流程里显示测试结果。
  */
 export const useApiKeyEditor = (onSaved?: () => void) => {
   const apiKey = useSettings((state) => state.apiKey)
@@ -26,11 +28,11 @@ export const useApiKeyEditor = (onSaved?: () => void) => {
 
 type ApiKeyEditor = ReturnType<typeof useApiKeyEditor>
 
-/** API Key：保存后只显示掩码，点编辑按钮才能重新输入 */
+/** API Key：保存后只显示掩码，可重测连通性；点编辑按钮才能重新输入 */
 export const ApiKeyField = ({ editor }: { editor: ApiKeyEditor }) => {
   const t = useTranslate()
   const isMobile = useIsMobile()
-  const { apiKey, editing, setEditing, form, showInput } = editor
+  const { apiKey, editing, setEditing, form } = editor
 
   return (
     <div className={styles.cell}>
@@ -44,15 +46,31 @@ export const ApiKeyField = ({ editor }: { editor: ApiKeyEditor }) => {
         </div>
         <div className={styles.description}>{t('apiKeyCostHint')}</div>
         {apiKey && !editing ? (
-          <div className={styles.apiKeySaved}>
-            <span className={styles.apiKeyMask}>{'*'.repeat(apiKey.length)}</span>
-            <IconButton
-              tone="primary"
-              icon={<IconEditOutline16 />}
-              tooltip={t('apiKeyEdit')}
-              onClick={() => setEditing(true)}
-            />
-          </div>
+          <>
+            <div className={styles.apiKeySaved}>
+              <span className={styles.apiKeyMask}>{'*'.repeat(apiKey.length)}</span>
+              <IconButton
+                tone="primary"
+                icon={<IconEditOutline16 />}
+                tooltip={t('apiKeyEdit')}
+                onClick={() => {
+                  form.resetOutcome()
+                  setEditing(true)
+                }}
+              />
+            </div>
+            <div className={styles.connectionActions}>
+              <Button
+                variant="outlined"
+                size="m"
+                className={styles.cellButton}
+                disabled={form.verifying}
+                onClick={() => void form.testSaved()}
+              >
+                {form.verifying ? t('modelConnectionTesting') : t('modelConnectionRetestDeepSeek')}
+              </Button>
+            </div>
+          </>
         ) : (
           <div className={styles.apiKeyInput}>
             <input
@@ -72,6 +90,7 @@ export const ApiKeyField = ({ editor }: { editor: ApiKeyEditor }) => {
               onBlur={() => {
                 // 修改时没输入就离开，回到已保存的状态
                 if (apiKey && !form.value.trim()) {
+                  form.resetOutcome()
                   setEditing(false)
                 }
               }}
@@ -87,19 +106,24 @@ export const ApiKeyField = ({ editor }: { editor: ApiKeyEditor }) => {
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => void form.submit()}
                 >
-                  {form.verifying ? t('apiKeyVerifying') : t('confirm')}
+                  {form.verifying ? t('apiKeyVerifying') : t('modelConnectionTestAndSave')}
                 </button>
               </>
             ) : null}
           </div>
         )}
-        {showInput && form.error ? <div className={styles.error}>{form.error}</div> : null}
+        {form.outcome ? (
+          <ConnectionResultNotice
+            result={form.outcome}
+            successText={t('modelConnectionSuccessDeepSeek')}
+          />
+        ) : null}
       </div>
     </div>
   )
 }
 
-/** 移动端：输入 API Key 时在选项下方显示整行「确定」 */
+/** 移动端：输入 API Key 时在选项下方显示整行「测试并保存」 */
 export const ApiKeyConfirm = ({ editor: { showInput, form } }: { editor: ApiKeyEditor }) => {
   const t = useTranslate()
   return showInput && form.value.trim() ? (
@@ -110,7 +134,7 @@ export const ApiKeyConfirm = ({ editor: { showInput, form } }: { editor: ApiKeyE
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => void form.submit()}
     >
-      {form.verifying ? t('apiKeyVerifying') : t('confirm')}
+      {form.verifying ? t('apiKeyVerifying') : t('modelConnectionTestAndSave')}
     </button>
   ) : null
 }
