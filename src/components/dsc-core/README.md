@@ -46,7 +46,7 @@ dsc-core/
 
 | 能力标识 | 方法 | 说明 | 权限级别 |
 |:---:|:---:|:---:|:---:|
-| `sessions:list` | `listSessions` | 会话摘要列表,不含消息 | 可开放 |
+| `sessions:list` | `listSessions` | 会话摘要列表,不含消息;每条摘要带只读 `generating` | 可开放 |
 | `sessions:read` | `readSession` | 单个会话只读视图,附件只保留名称、大小与是否为图片 | 需脱敏 |
 | `sessions:rename` | `renameSession` | 改名,标题裁剪到 120 字符,空标题拒绝 | 需限流 |
 | `events:session` | `subscribe` | 订阅 `session:changed`,只带 `activeId` | 可开放 |

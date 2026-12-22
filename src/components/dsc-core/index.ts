@@ -16,6 +16,7 @@ import {
 import { registerRequestPatchSource } from './request-patch.js'
 import { registerCoreService, requireCoreService } from './registry.js'
 import { executeSource } from './sources.js'
+import { isSessionGenerating, toCoreSessionSummary } from './sessionSummary.js'
 import {
   CORE_VERSION,
   type CoreApi,
@@ -30,12 +31,11 @@ import {
 /** 会话标题上限 */
 const MAX_TITLE_LENGTH = 120
 
-const toSummary = (session: SessionSummary): CoreSessionSummary => ({
-  id: session.id,
-  title: session.title,
-  createdAt: session.createdAt,
-  updatedAt: session.updatedAt,
-})
+const toSummary = (session: SessionSummary): CoreSessionSummary =>
+  toCoreSessionSummary(
+    session,
+    isSessionGenerating(session.id, useChatStore.getState().streaming)
+  )
 
 const toAttachmentView = (file: { name: string; size: number; isImage: boolean }): CoreAttachmentView => ({
   name: file.name,
@@ -169,6 +169,7 @@ export const openCore = (credential: CoreCredential): CoreApi => {
 }
 
 export { CORE_CAPABILITIES, CORE_VERSION } from './types.js'
+export { isSessionGenerating, toCoreSessionSummary } from './sessionSummary.js'
 export type {
   CoreApi,
   CoreAssetBytesResult,

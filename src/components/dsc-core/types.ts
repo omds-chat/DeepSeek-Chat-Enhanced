@@ -60,6 +60,8 @@ export type CoreSessionSummary = {
   title: string
   createdAt: number
   updatedAt: number
+  /** 该会话当前是否正在生成回复; 只读, 不开放写能力, 不暴露 store */
+  generating: boolean
 }
 
 /** 附件视图；不含本地 id、服务端 file_id 与原件 */

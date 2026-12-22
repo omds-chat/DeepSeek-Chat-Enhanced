@@ -35,10 +35,16 @@ export const SLOT_COMPOSER_TOOLBAR = 'composer.toolbar'
 export const SLOT_COMPOSER_NOTICE = 'composer.notice'
 /** 槽位枚举: overlay.notice 是全局面板通知栈里的一条通知 */
 export const SLOT_OVERLAY_NOTICE = 'overlay.notice'
-/** 槽位枚举: message.actions 是消息底部操作行里的一组按钮 */
+/** 槽位枚举: message.actions 是消息底部操作行里的一组按钮, 按消息角色派发 */
 export const SLOT_MESSAGE_ACTIONS = 'message.actions'
 /** 槽位枚举: menu.item 是右键菜单里的一项 */
 export const SLOT_MENU_ITEM = 'menu.item'
+/** 槽位枚举: message.user-actions 是用户消息底部操作行里的一组按钮 */
+export const SLOT_MESSAGE_USER_ACTIONS = 'message.user-actions'
+/** 槽位枚举: conversation.header.actions 是会话页头里的动作按钮 */
+export const SLOT_CONVERSATION_HEADER_ACTIONS = 'conversation.header.actions'
+/** 槽位枚举: message.card 是挂在对应角色消息上的受限卡片 */
+export const SLOT_MESSAGE_CARD = 'message.card'
 
 /** 面板入口型槽位: 各自给插件页面一个全局入口(侧边栏导航行、会话标签栏、设置分组) */
 export type PanelEntrySlotName =
@@ -63,6 +69,9 @@ export type SlotName =
   | typeof SLOT_OVERLAY_NOTICE
   | typeof SLOT_MESSAGE_ACTIONS
   | typeof SLOT_MENU_ITEM
+  | typeof SLOT_MESSAGE_USER_ACTIONS
+  | typeof SLOT_CONVERSATION_HEADER_ACTIONS
+  | typeof SLOT_MESSAGE_CARD
 
 /** 全部槽位; 宿主渲染与清单校验共用同一份枚举 */
 export const SLOT_NAMES: readonly SlotName[] = [
@@ -76,7 +85,74 @@ export const SLOT_NAMES: readonly SlotName[] = [
   SLOT_OVERLAY_NOTICE,
   SLOT_MESSAGE_ACTIONS,
   SLOT_MENU_ITEM,
+  SLOT_MESSAGE_USER_ACTIONS,
+  SLOT_CONVERSATION_HEADER_ACTIONS,
+  SLOT_MESSAGE_CARD,
 ]
+
+/** 槽位登记形态: add 列表追加, dispatch 按派发键取条目, takeover 本轮目录不开放 */
+export type SlotKind = 'add' | 'dispatch' | 'takeover'
+
+/** 槽位作用域: root 无会话时仍可出现, session 仅当前有活动会话时投影 */
+export type SlotScope = 'root' | 'session'
+
+/** 替换风险: 写入目录供校验与文档披露; 本轮不开放 replace */
+export type SlotReplaceRisk = 'none' | 'shadows-shipped-ui'
+
+/** 封闭 when 词表; 插件不交函数, 由宿主按当前会话、生成状态与消息角色求值 */
+export type SlotWhen =
+  | 'always'
+  | 'has-session'
+  | 'no-session'
+  | 'idle'
+  | 'generating'
+  | 'assistant-message'
+  | 'user-message'
+  | 'last-message'
+
+export const SLOT_WHEN_VALUES: readonly SlotWhen[] = [
+  'always',
+  'has-session',
+  'no-session',
+  'idle',
+  'generating',
+  'assistant-message',
+  'user-message',
+  'last-message',
+]
+
+/** 一条槽位预设: 插件只能按该预设登记, 不能改 kind 或 scope */
+export type SlotCatalogEntry = {
+  readonly kind: SlotKind
+  readonly scope: SlotScope
+  readonly replaceRisk: SlotReplaceRisk
+}
+
+/**
+ * 槽位预设目录. 本轮全部开放槽位的 kind 都不是 replace;
+ * takeover 保留在类型里, 目录不收录任何 takeover 槽位.
+ */
+export const SLOT_CATALOG: { readonly [K in SlotName]: SlotCatalogEntry } = {
+  'nav.panel': { kind: 'add', scope: 'root', replaceRisk: 'none' },
+  'conversation.tabs': { kind: 'add', scope: 'session', replaceRisk: 'none' },
+  'settings.page': { kind: 'add', scope: 'root', replaceRisk: 'none' },
+  'session.panel.section': { kind: 'add', scope: 'session', replaceRisk: 'none' },
+  'nav.side': { kind: 'add', scope: 'session', replaceRisk: 'none' },
+  'composer.toolbar': { kind: 'add', scope: 'session', replaceRisk: 'shadows-shipped-ui' },
+  'composer.notice': { kind: 'add', scope: 'session', replaceRisk: 'none' },
+  'overlay.notice': { kind: 'add', scope: 'root', replaceRisk: 'none' },
+  'message.actions': { kind: 'dispatch', scope: 'session', replaceRisk: 'shadows-shipped-ui' },
+  'menu.item': { kind: 'add', scope: 'session', replaceRisk: 'shadows-shipped-ui' },
+  'message.user-actions': { kind: 'add', scope: 'session', replaceRisk: 'shadows-shipped-ui' },
+  'conversation.header.actions': { kind: 'add', scope: 'session', replaceRisk: 'shadows-shipped-ui' },
+  'message.card': { kind: 'dispatch', scope: 'session', replaceRisk: 'none' },
+}
+
+/** 读一个槽位的预设; 槽位名已在枚举内时必有条目 */
+export const slotCatalogEntry = (slot: SlotName): SlotCatalogEntry => SLOT_CATALOG[slot]
+
+/** 位置型与派发型槽位允许 onSlotData 回流同槽位描述; 页面型仍走页面模型 */
+export const isRefreshableSlot = (slot: SlotName): boolean => !isPageSlot(slot)
 
 /** 槽位名是否是面板入口型(侧边栏导航行、会话标签栏、设置分组各一个入口) */
 export const isPanelEntrySlot = (slot: SlotName): slot is PanelEntrySlotName =>
@@ -183,59 +259,100 @@ export type PageSlotDescriptor = {
   readonly iconKey?: string
   /** 排序; 升序, 同值按登记顺序, 未给按 0 */
   readonly order?: number
+  /** 排序优先键; 升序, 数值越小越靠前, 未给按 0; 同值再按 order */
+  readonly priority?: number
+  /** 宿主求值的显示条件; 省略按 always, 不命中不渲染 */
+  readonly when?: SlotWhen
   readonly blocks: readonly PageBlock[]
 }
 
+/** 位置型与派发型描述共用的可选排序与显示条件 */
+type SlotPresetFields = {
+  readonly order?: number
+  readonly priority?: number
+  readonly when?: SlotWhen
+}
+
 /** composer.toolbar 描述; 输入框下方工具条的一个按钮, 点击经 ui:slot-action 回调插件 */
-export type ComposerToolbarDescriptor = {
+export type ComposerToolbarDescriptor = SlotPresetFields & {
   readonly slot: typeof SLOT_COMPOSER_TOOLBAR
   readonly id: string
   readonly labelKey?: string
   readonly label?: string
-  readonly order?: number
+  /** 工具条左右; 缺省 right, 宿主左右分开渲染 */
+  readonly side?: 'left' | 'right'
   /** 动作键; 回调时作为 actionId 交给插件 */
   readonly actionKey: string
 }
 
 /** composer.notice 描述; 输入框上方的一条通知, 宿主按 tone 着色 */
-export type ComposerNoticeDescriptor = {
+export type ComposerNoticeDescriptor = SlotPresetFields & {
   readonly slot: typeof SLOT_COMPOSER_NOTICE
   readonly id: string
   readonly tone: NoticeLevel
   readonly textKey?: string
   readonly text?: string
-  readonly order?: number
 }
 
 /** overlay.notice 描述; 全局面板通知栈的一条通知, 宿主按 level 着色并按插件分组 */
-export type OverlayNoticeDescriptor = {
+export type OverlayNoticeDescriptor = SlotPresetFields & {
   readonly slot: typeof SLOT_OVERLAY_NOTICE
   readonly id: string
   readonly level: NoticeLevel
   readonly textKey?: string
   readonly text?: string
-  readonly order?: number
 }
 
-/** message.actions 描述; 消息底部操作行的一组按钮, 回调时条目键是消息 id */
-export type MessageActionsDescriptor = {
+/** 消息角色派发键; message.actions 缺省 assistant, message.card 必须给出 */
+export type MessageDispatchKey = 'user' | 'assistant'
+
+/** message.actions 描述; 按消息角色派发的一组按钮, 回调时条目键是消息 id */
+export type MessageActionsDescriptor = SlotPresetFields & {
   readonly slot: typeof SLOT_MESSAGE_ACTIONS
   readonly id: string
-  readonly order?: number
+  /** 派发键; 省略按 assistant, 允许 user 或 assistant */
+  readonly key?: MessageDispatchKey
   readonly items: readonly PageActionDescriptor[]
+}
+
+/** message.user-actions 描述; 用户消息底部动作行, 形态同 message.actions 的 items */
+export type MessageUserActionsDescriptor = SlotPresetFields & {
+  readonly slot: typeof SLOT_MESSAGE_USER_ACTIONS
+  readonly id: string
+  readonly items: readonly PageActionDescriptor[]
+}
+
+/** conversation.header.actions 描述; 会话页头动作, 形态同 composer.toolbar 的文案与动作键 */
+export type ConversationHeaderActionsDescriptor = SlotPresetFields & {
+  readonly slot: typeof SLOT_CONVERSATION_HEADER_ACTIONS
+  readonly id: string
+  readonly labelKey?: string
+  readonly label?: string
+  readonly actionKey: string
+}
+
+/** message.card 描述; 按消息角色派发的受限卡片, 不做自由布局 */
+export type MessageCardDescriptor = SlotPresetFields & {
+  readonly slot: typeof SLOT_MESSAGE_CARD
+  readonly id: string
+  readonly key: MessageDispatchKey
+  readonly titleKey?: string
+  readonly title?: string
+  readonly textKey?: string
+  readonly text?: string
+  readonly items?: readonly PageActionDescriptor[]
 }
 
 /** menu.item 的目标面: 消息右键与会话右键各一组 */
 export type MenuTarget = 'message' | 'session'
 
 /** menu.item 描述; 右键菜单的一项, 点击经 ui:slot-action 回调插件 */
-export type MenuItemDescriptor = {
+export type MenuItemDescriptor = SlotPresetFields & {
   readonly slot: typeof SLOT_MENU_ITEM
   readonly id: string
   readonly target: MenuTarget
   readonly labelKey?: string
   readonly label?: string
-  readonly order?: number
   /** 动作键; 回调时作为 actionId 交给插件 */
   readonly actionKey: string
 }
@@ -247,6 +364,9 @@ export type SlotDescriptor =
   | OverlayNoticeDescriptor
   | MessageActionsDescriptor
   | MenuItemDescriptor
+  | MessageUserActionsDescriptor
+  | ConversationHeaderActionsDescriptor
+  | MessageCardDescriptor
 
 /**
  * 登记时交给 context.ui.registerSlot 的描述体: 不带 slot 字段。
@@ -298,6 +418,10 @@ export type SlotDescriptorProblem =
   | 'invalid-label'
   | 'invalid-icon-key'
   | 'invalid-order'
+  | 'invalid-priority'
+  | 'invalid-when'
+  | 'invalid-side'
+  | 'invalid-key'
   | 'duplicate-id'
   | 'invalid-tone'
   | 'invalid-level'
@@ -602,6 +726,72 @@ export const checkPageDescriptor = (
   return { ok: true, descriptor: settled }
 }
 
+/** 可选 priority 与 when; 非法值登记期拒绝, 省略不写入收敛描述 */
+const checkPresetFields = (
+  descriptor: Record<string, unknown>
+):
+  | { ok: true; fields: { order?: number; priority?: number; when?: SlotWhen } }
+  | { ok: false; problem: SlotDescriptorProblem } => {
+  const fields: { order?: number; priority?: number; when?: SlotWhen } = {}
+  if (descriptor.order !== undefined) {
+    if (typeof descriptor.order !== 'number' || !Number.isFinite(descriptor.order)) {
+      return { ok: false, problem: 'invalid-order' }
+    }
+    fields.order = descriptor.order
+  }
+  if (descriptor.priority !== undefined) {
+    if (typeof descriptor.priority !== 'number' || !Number.isFinite(descriptor.priority)) {
+      return { ok: false, problem: 'invalid-priority' }
+    }
+    fields.priority = descriptor.priority
+  }
+  if (descriptor.when !== undefined) {
+    if (typeof descriptor.when !== 'string' || !SLOT_WHEN_VALUES.includes(descriptor.when as SlotWhen)) {
+      return { ok: false, problem: 'invalid-when' }
+    }
+    fields.when = descriptor.when as SlotWhen
+  }
+  return { ok: true, fields }
+}
+
+/** 动作条目数组; message.actions、message.user-actions 与 message.card 的可选动作共用 */
+const checkActionItems = (
+  rawItems: unknown,
+  hasTranslationKey: (key: string) => boolean,
+  allowEmpty: boolean
+): { ok: true; items: PageActionDescriptor[] } | { ok: false } => {
+  if (!Array.isArray(rawItems) || rawItems.length > MAX_PAGE_ACTIONS) {
+    return { ok: false }
+  }
+  if (!allowEmpty && rawItems.length === 0) {
+    return { ok: false }
+  }
+  const items: PageActionDescriptor[] = []
+  const keys = new Set<string>()
+  for (const raw of rawItems) {
+    const check = checkPageAction(raw, hasTranslationKey)
+    if (!check.ok) {
+      return { ok: false }
+    }
+    if (keys.has(check.action.key)) {
+      return { ok: false }
+    }
+    keys.add(check.action.key)
+    items.push(check.action)
+  }
+  return { ok: true, items }
+}
+
+const settleDescriptor = (
+  settled: SlotDescriptor
+): { ok: true; descriptor: SlotDescriptor } | { ok: false; problem: SlotDescriptorProblem } => {
+  const bytes = serializedBytes(settled)
+  if (bytes === null || bytes > MAX_PAGE_DESCRIPTOR_BYTES) {
+    return { ok: false, problem: bytes === null ? 'not-object' : 'descriptor-too-large' }
+  }
+  return { ok: true, descriptor: settled }
+}
+
 /**
  * 校验一份槽位描述; 合法返回收敛后的描述, 非法返回问题码。
  * 校验即拒绝: 槽位不在枚举、非法 id、非法文案、非法排序都让整份注册失败;
@@ -623,14 +813,11 @@ export const checkSlotDescriptor = (
   if (typeof id !== 'string' || !PAGE_KEY_PATTERN.test(id)) {
     return { ok: false, problem: 'invalid-id' }
   }
-  let order: number | undefined
-  if (descriptor.order !== undefined) {
-    if (typeof descriptor.order !== 'number' || !Number.isFinite(descriptor.order)) {
-      return { ok: false, problem: 'invalid-order' }
-    }
-    order = descriptor.order
+  const preset = checkPresetFields(descriptor)
+  if (!preset.ok) {
+    return preset
   }
-  const withOrder = order === undefined ? {} : { order }
+  const withOrder = preset.fields
 
   // 页面型槽位: 标题、图标键与区块。会话右栏的段落与标签页共用这一份形态,
   // 校验口径因此完全一致: 标题二选一、id 形态、order、五种区块、64 区块与 8 KB 上限
@@ -658,6 +845,8 @@ export const checkSlotDescriptor = (
       id: string
       iconKey?: string
       order?: number
+      priority?: number
+      when?: SlotWhen
     } = {
       slot,
       id,
@@ -668,11 +857,7 @@ export const checkSlotDescriptor = (
       typeof descriptor.titleKey === 'string'
         ? { ...base, titleKey: descriptor.titleKey, blocks: blocks.blocks }
         : { ...base, title: (descriptor.title as string).trim(), blocks: blocks.blocks }
-    const bytes = serializedBytes(settled)
-    if (bytes === null || bytes > MAX_PAGE_DESCRIPTOR_BYTES) {
-      return { ok: false, problem: bytes === null ? 'not-object' : 'descriptor-too-large' }
-    }
-    return { ok: true, descriptor: settled }
+    return settleDescriptor(settled)
   }
 
   // 动作键的校验: composer.toolbar 与 menu.item 各带一个, 回调时作为 actionId
@@ -689,15 +874,19 @@ export const checkSlotDescriptor = (
     if (actionKey === null) {
       return { ok: false, problem: 'invalid-action-key' }
     }
+    let side: 'left' | 'right' | undefined
+    if (descriptor.side !== undefined) {
+      if (descriptor.side !== 'left' && descriptor.side !== 'right') {
+        return { ok: false, problem: 'invalid-side' }
+      }
+      side = descriptor.side
+    }
+    const withSide = side === undefined ? {} : { side }
     const settled: SlotDescriptor =
       typeof descriptor.labelKey === 'string'
-        ? { slot, id, labelKey: descriptor.labelKey, actionKey, ...withOrder }
-        : { slot, id, label: (descriptor.label as string).trim(), actionKey, ...withOrder }
-    const bytes = serializedBytes(settled)
-    if (bytes === null || bytes > MAX_PAGE_DESCRIPTOR_BYTES) {
-      return { ok: false, problem: bytes === null ? 'not-object' : 'descriptor-too-large' }
-    }
-    return { ok: true, descriptor: settled }
+        ? { slot, id, labelKey: descriptor.labelKey, actionKey, ...withSide, ...withOrder }
+        : { slot, id, label: (descriptor.label as string).trim(), actionKey, ...withSide, ...withOrder }
+    return settleDescriptor(settled)
   }
 
   // 通知类槽位: 强度取封闭词表, 正文与文案键二选一
@@ -721,40 +910,94 @@ export const checkSlotDescriptor = (
       ...text.text,
       ...withOrder,
     } as SlotDescriptor
-    const bytes = serializedBytes(settled)
-    if (bytes === null || bytes > MAX_PAGE_DESCRIPTOR_BYTES) {
-      return { ok: false, problem: bytes === null ? 'not-object' : 'descriptor-too-large' }
-    }
-    return { ok: true, descriptor: settled }
+    return settleDescriptor(settled)
   }
 
   if (slot === SLOT_MESSAGE_ACTIONS) {
-    const rawItems = descriptor.items
-    if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > MAX_PAGE_ACTIONS) {
+    const items = checkActionItems(descriptor.items, hasTranslationKey, false)
+    if (!items.ok) {
       return { ok: false, problem: 'invalid-action' }
     }
-    const items: PageActionDescriptor[] = []
-    const keys = new Set<string>()
-    for (const raw of rawItems) {
-      const check = checkPageAction(raw, hasTranslationKey)
-      if (!check.ok) {
-        return { ok: false, problem: 'invalid-action' }
+    let key: MessageDispatchKey | undefined
+    if (descriptor.key !== undefined) {
+      if (descriptor.key !== 'user' && descriptor.key !== 'assistant') {
+        return { ok: false, problem: 'invalid-key' }
       }
-      if (keys.has(check.action.key)) {
-        return { ok: false, problem: 'invalid-action' }
-      }
-      keys.add(check.action.key)
-      items.push(check.action)
+      key = descriptor.key
     }
-    const settled: SlotDescriptor = { slot, id, items, ...withOrder }
-    const bytes = serializedBytes(settled)
-    if (bytes === null || bytes > MAX_PAGE_DESCRIPTOR_BYTES) {
-      return { ok: false, problem: bytes === null ? 'not-object' : 'descriptor-too-large' }
+    const settled: SlotDescriptor = {
+      slot,
+      id,
+      items: items.items,
+      ...(key === undefined ? {} : { key }),
+      ...withOrder,
     }
-    return { ok: true, descriptor: settled }
+    return settleDescriptor(settled)
   }
 
-  // menu.item: 目标面、文案与动作键
+  if (slot === SLOT_MESSAGE_USER_ACTIONS) {
+    const items = checkActionItems(descriptor.items, hasTranslationKey, false)
+    if (!items.ok) {
+      return { ok: false, problem: 'invalid-action' }
+    }
+    return settleDescriptor({ slot, id, items: items.items, ...withOrder })
+  }
+
+  if (slot === SLOT_CONVERSATION_HEADER_ACTIONS) {
+    if (!checkLabel(descriptor, hasTranslationKey, 'label')) {
+      return { ok: false, problem: 'invalid-label' }
+    }
+    const actionKey = checkActionKey()
+    if (actionKey === null) {
+      return { ok: false, problem: 'invalid-action-key' }
+    }
+    const settled: SlotDescriptor =
+      typeof descriptor.labelKey === 'string'
+        ? { slot, id, labelKey: descriptor.labelKey, actionKey, ...withOrder }
+        : { slot, id, label: (descriptor.label as string).trim(), actionKey, ...withOrder }
+    return settleDescriptor(settled)
+  }
+
+  if (slot === SLOT_MESSAGE_CARD) {
+    if (descriptor.key !== 'user' && descriptor.key !== 'assistant') {
+      return { ok: false, problem: 'invalid-key' }
+    }
+    if (!checkLabel(descriptor, hasTranslationKey, 'title')) {
+      return { ok: false, problem: 'invalid-label' }
+    }
+    const text = checkNoticeText(descriptor, hasTranslationKey)
+    if (!text.ok) {
+      return { ok: false, problem: 'invalid-text' }
+    }
+    let items: PageActionDescriptor[] | undefined
+    if (descriptor.items !== undefined) {
+      const checked = checkActionItems(descriptor.items, hasTranslationKey, true)
+      if (!checked.ok) {
+        return { ok: false, problem: 'invalid-action' }
+      }
+      items = checked.items
+    }
+    const titleField =
+      typeof descriptor.titleKey === 'string'
+        ? { titleKey: descriptor.titleKey }
+        : { title: (descriptor.title as string).trim() }
+    const settled: SlotDescriptor = {
+      slot,
+      id,
+      key: descriptor.key,
+      ...titleField,
+      ...text.text,
+      ...(items === undefined ? {} : { items }),
+      ...withOrder,
+    }
+    return settleDescriptor(settled)
+  }
+
+  if (slot !== SLOT_MENU_ITEM) {
+    return { ok: false, problem: 'unknown-slot' }
+  }
+
+  // menu.item: 目标面、文案与动作键; target=message 同时覆盖用户消息与助手消息
   const target = descriptor.target
   if (target !== 'message' && target !== 'session') {
     return { ok: false, problem: 'invalid-target' }
@@ -770,11 +1013,7 @@ export const checkSlotDescriptor = (
     typeof descriptor.labelKey === 'string'
       ? { slot, id, target, labelKey: descriptor.labelKey, actionKey: menuActionKey, ...withOrder }
       : { slot, id, target, label: (descriptor.label as string).trim(), actionKey: menuActionKey, ...withOrder }
-  const bytesMenu = serializedBytes(settledMenu)
-  if (bytesMenu === null || bytesMenu > MAX_PAGE_DESCRIPTOR_BYTES) {
-    return { ok: false, problem: bytesMenu === null ? 'not-object' : 'descriptor-too-large' }
-  }
-  return { ok: true, descriptor: settledMenu }
+  return settleDescriptor(settledMenu)
 }
 
 /**
@@ -850,7 +1089,7 @@ export const forgetSlots = (pluginId: string): void => {
   }
 }
 
-/** 全部已登记槽位; 每个槽位内按 order 升序、同值按登记顺序排列 */
+/** 全部已登记槽位; 每个槽位内按 priority 升序、同值再按 order 升序、再按登记顺序排列 */
 export type SlotEntry = {
   readonly pluginId: string
   readonly slot: SlotName
@@ -865,19 +1104,27 @@ export type SlotEntry = {
 export const slotEntries = (): SlotEntry[] => {
   const entries: SlotEntry[] = []
   for (const [slot, byId] of declared) {
-    const rows: { pluginId: string; id: string; order: number; seq: number; d: SlotDescriptor }[] = []
+    const rows: {
+      pluginId: string
+      id: string
+      priority: number
+      order: number
+      seq: number
+      d: SlotDescriptor
+    }[] = []
     for (const [id, owners] of byId) {
       for (const [pluginId, entry] of owners) {
         rows.push({
           pluginId,
           id,
+          priority: entry.descriptor.priority ?? 0,
           order: entry.descriptor.order ?? 0,
           seq: entry.seq,
           d: entry.descriptor,
         })
       }
     }
-    rows.sort((a, b) => a.order - b.order || a.seq - b.seq)
+    rows.sort((a, b) => a.priority - b.priority || a.order - b.order || a.seq - b.seq)
     for (const row of rows) {
       const head = { pluginId: row.pluginId, slot, id: row.id, descriptor: row.d }
       const d = row.d
@@ -925,6 +1172,11 @@ const announceSlotChange = (): void => {
       // 订阅者自身出错不阻断其他订阅者, 也不回滚已经生效的登记
     }
   }
+}
+
+/** 位置型槽位动作返回 refresh 后通知宿主重新索取模型; 登记表本身未变 */
+export const announceSlotModelRefresh = (): void => {
+  announceSlotChange()
 }
 
 /** 槽位动作回调的载荷; form 是宿主收集的页面表单草稿值, 页面没有表单区块时不出现 */

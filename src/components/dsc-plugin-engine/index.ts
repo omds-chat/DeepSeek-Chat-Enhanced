@@ -65,6 +65,7 @@ import {
 } from './pluginSettings.js'
 import { toPluginId } from './pluginId.js'
 import {
+  announceSlotModelRefresh,
   dispatchSlotAction,
   forgetSlots,
   slotEntries,
@@ -1734,7 +1735,11 @@ export const installPluginEngine = (): PluginEngine => {
     dispatchSlotAction: (pluginId, payload) => {
       const record = store.get(pluginId)
       const log = record ? (message: string) => store.pushLog(record, message) : undefined
-      return dispatchSlotAction(pluginId, payload, log)
+      const result = dispatchSlotAction(pluginId, payload, log)
+      if (result.refresh) {
+        announceSlotModelRefresh()
+      }
+      return result
     },
     loadSlotDocument: (pluginId, ref) =>
       loadSlotDocument(pluginId, ref, documentLogFor(pluginId)),
@@ -1842,33 +1847,50 @@ export type {
  */
 export {
   PAGE_KEY_PATTERN,
+  SLOT_CATALOG,
   SLOT_COMPOSER_NOTICE,
   SLOT_COMPOSER_TOOLBAR,
+  SLOT_CONVERSATION_HEADER_ACTIONS,
   SLOT_CONVERSATION_TABS,
   SLOT_MENU_ITEM,
   SLOT_MESSAGE_ACTIONS,
+  SLOT_MESSAGE_CARD,
+  SLOT_MESSAGE_USER_ACTIONS,
   SLOT_NAMES,
   SLOT_NAV_PANEL,
   SLOT_NAV_SIDE,
   SLOT_OVERLAY_NOTICE,
   SLOT_SESSION_PANEL_SECTION,
   SLOT_SETTINGS_PAGE,
+  SLOT_WHEN_VALUES,
   PluginPageError,
   PluginSlotError,
+  announceSlotModelRefresh,
   isPageDescriptor,
   isPageSlot,
   isPanelEntrySlot,
+  isRefreshableSlot,
+  slotCatalogEntry,
   slotRegistryRevision,
   subscribeSlotRegistry,
 } from './pluginSlots.js'
 export type {
   ComposerNoticeDescriptor,
   ComposerToolbarDescriptor,
+  ConversationHeaderActionsDescriptor,
   MenuItemDescriptor,
   MenuTarget,
   MessageActionsDescriptor,
+  MessageCardDescriptor,
+  MessageDispatchKey,
+  MessageUserActionsDescriptor,
   NoticeLevel,
   OverlayNoticeDescriptor,
+  SlotCatalogEntry,
+  SlotKind,
+  SlotReplaceRisk,
+  SlotScope,
+  SlotWhen,
   PageActionDescriptor,
   PanelEntrySlotName,
   PageBlock,
