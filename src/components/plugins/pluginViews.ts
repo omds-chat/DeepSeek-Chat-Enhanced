@@ -68,3 +68,7 @@ export const sessionSideTabItems = (
   plugins: readonly PluginStateView[],
   t: Translate
 ): SlotPanelItem[] => panelItemsOf(entries, plugins, t, (slot) => slot === SLOT_NAV_SIDE)
+
+/** 会话右栏是否有可见内容: 移动端入口、桌面开关与整页面板共用, 空时不显示入口 */
+export const hasSessionPanelContent = (entries: readonly SlotEntry[]): boolean =>
+  entries.some((entry) => entry.slot === SLOT_SESSION_PANEL_SECTION || entry.slot === SLOT_NAV_SIDE)

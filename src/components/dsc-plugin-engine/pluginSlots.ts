@@ -121,11 +121,21 @@ export const SLOT_WHEN_VALUES: readonly SlotWhen[] = [
   'last-message',
 ]
 
-/** 一条槽位预设: 插件只能按该预设登记, 不能改 kind 或 scope */
+/** 根作用域槽位只按有无活动会话过滤, 不依赖生成或消息状态 */
+const ROOT_SLOT_WHEN: readonly SlotWhen[] = ['always', 'has-session', 'no-session']
+/** 会话作用域非消息槽位按会话与生成状态过滤, 不接收消息角色条件 */
+const SESSION_SLOT_WHEN: readonly SlotWhen[] = ['always', 'has-session', 'idle', 'generating']
+/** 消息槽位在会话作用域基础上再允许按消息角色与末轮过滤 */
+const MESSAGE_ROLE_WHEN: readonly SlotWhen[] = ['assistant-message', 'user-message', 'last-message']
+const MESSAGE_SLOT_WHEN: readonly SlotWhen[] = [...SESSION_SLOT_WHEN, ...MESSAGE_ROLE_WHEN]
+
+/** 一条槽位预设: 插件只能按该预设登记, 不能改 kind、scope、replaceRisk */
 export type SlotCatalogEntry = {
   readonly kind: SlotKind
   readonly scope: SlotScope
   readonly replaceRisk: SlotReplaceRisk
+  /** 该槽位在登记期允许声明的 when; menu.item 的 target=session 在此基础再收窄 */
+  readonly allowedWhen: readonly SlotWhen[]
 }
 
 /**
@@ -133,23 +143,32 @@ export type SlotCatalogEntry = {
  * takeover 保留在类型里, 目录不收录任何 takeover 槽位.
  */
 export const SLOT_CATALOG: { readonly [K in SlotName]: SlotCatalogEntry } = {
-  'nav.panel': { kind: 'add', scope: 'root', replaceRisk: 'none' },
-  'conversation.tabs': { kind: 'add', scope: 'session', replaceRisk: 'none' },
-  'settings.page': { kind: 'add', scope: 'root', replaceRisk: 'none' },
-  'session.panel.section': { kind: 'add', scope: 'session', replaceRisk: 'none' },
-  'nav.side': { kind: 'add', scope: 'session', replaceRisk: 'none' },
-  'composer.toolbar': { kind: 'add', scope: 'session', replaceRisk: 'shadows-shipped-ui' },
-  'composer.notice': { kind: 'add', scope: 'session', replaceRisk: 'none' },
-  'overlay.notice': { kind: 'add', scope: 'root', replaceRisk: 'none' },
-  'message.actions': { kind: 'dispatch', scope: 'session', replaceRisk: 'shadows-shipped-ui' },
-  'menu.item': { kind: 'add', scope: 'session', replaceRisk: 'shadows-shipped-ui' },
-  'message.user-actions': { kind: 'add', scope: 'session', replaceRisk: 'shadows-shipped-ui' },
-  'conversation.header.actions': { kind: 'add', scope: 'session', replaceRisk: 'shadows-shipped-ui' },
-  'message.card': { kind: 'dispatch', scope: 'session', replaceRisk: 'none' },
+  'nav.panel': { kind: 'add', scope: 'root', replaceRisk: 'none', allowedWhen: ROOT_SLOT_WHEN },
+  'conversation.tabs': { kind: 'add', scope: 'session', replaceRisk: 'none', allowedWhen: SESSION_SLOT_WHEN },
+  'settings.page': { kind: 'add', scope: 'root', replaceRisk: 'none', allowedWhen: ROOT_SLOT_WHEN },
+  'session.panel.section': { kind: 'add', scope: 'session', replaceRisk: 'none', allowedWhen: SESSION_SLOT_WHEN },
+  'nav.side': { kind: 'add', scope: 'session', replaceRisk: 'none', allowedWhen: SESSION_SLOT_WHEN },
+  'composer.toolbar': { kind: 'add', scope: 'session', replaceRisk: 'shadows-shipped-ui', allowedWhen: SESSION_SLOT_WHEN },
+  'composer.notice': { kind: 'add', scope: 'session', replaceRisk: 'none', allowedWhen: SESSION_SLOT_WHEN },
+  'overlay.notice': { kind: 'add', scope: 'root', replaceRisk: 'none', allowedWhen: ROOT_SLOT_WHEN },
+  'message.actions': { kind: 'dispatch', scope: 'session', replaceRisk: 'shadows-shipped-ui', allowedWhen: MESSAGE_SLOT_WHEN },
+  'menu.item': { kind: 'add', scope: 'session', replaceRisk: 'shadows-shipped-ui', allowedWhen: MESSAGE_SLOT_WHEN },
+  'message.user-actions': { kind: 'add', scope: 'session', replaceRisk: 'shadows-shipped-ui', allowedWhen: MESSAGE_SLOT_WHEN },
+  'conversation.header.actions': { kind: 'add', scope: 'session', replaceRisk: 'shadows-shipped-ui', allowedWhen: SESSION_SLOT_WHEN },
+  'message.card': { kind: 'dispatch', scope: 'session', replaceRisk: 'none', allowedWhen: MESSAGE_SLOT_WHEN },
 }
 
 /** 读一个槽位的预设; 槽位名已在枚举内时必有条目 */
 export const slotCatalogEntry = (slot: SlotName): SlotCatalogEntry => SLOT_CATALOG[slot]
+
+/** 读一个槽位在登记期允许的 when; menu.item 的 target=session 排除消息角色条件 */
+export const slotAllowedWhen = (slot: SlotName, target?: MenuTarget): readonly SlotWhen[] => {
+  const allowed = SLOT_CATALOG[slot].allowedWhen
+  if (slot !== SLOT_MENU_ITEM || target !== 'session') {
+    return allowed
+  }
+  return allowed.filter((when) => !MESSAGE_ROLE_WHEN.includes(when))
+}
 
 /** 位置型与派发型槽位允许 onSlotData 回流同槽位描述; 页面型仍走页面模型 */
 export const isRefreshableSlot = (slot: SlotName): boolean => !isPageSlot(slot)
@@ -414,6 +433,9 @@ export type SlotDescriptorProblem =
   | 'not-object'
   | 'unknown-slot'
   | 'slot-not-granted'
+  | 'invalid-kind'
+  | 'invalid-scope'
+  | 'invalid-replace-risk'
   | 'invalid-id'
   | 'invalid-label'
   | 'invalid-icon-key'
@@ -726,9 +748,44 @@ export const checkPageDescriptor = (
   return { ok: true, descriptor: settled }
 }
 
-/** 可选 priority 与 when; 非法值登记期拒绝, 省略不写入收敛描述 */
+/** 宿主保留的目录字段: 描述里出现即拒绝, 插件只能沿用目录预设 */
+const RESERVED_CATALOG_FIELDS = [
+  ['kind', 'invalid-kind'],
+  ['scope', 'invalid-scope'],
+  ['replaceRisk', 'invalid-replace-risk'],
+] as const
+
+const checkReservedCatalogFields = (descriptor: Record<string, unknown>): SlotDescriptorProblem | null => {
+  for (const [field, problem] of RESERVED_CATALOG_FIELDS) {
+    if (Object.hasOwn(descriptor, field)) {
+      return problem
+    }
+  }
+  return null
+}
+
+const OPEN_SLOT_KINDS: readonly SlotKind[] = ['add', 'dispatch']
+const SLOT_SCOPES: readonly SlotScope[] = ['root', 'session']
+const SLOT_REPLACE_RISKS: readonly SlotReplaceRisk[] = ['none', 'shadows-shipped-ui']
+
+/** 目录本身必须仍满足运行时开放口径; 任何 replace/takeover 或未知组合在登记期拒绝 */
+const checkSlotCatalogEntry = (preset: SlotCatalogEntry): SlotDescriptorProblem | null => {
+  if (!OPEN_SLOT_KINDS.includes(preset.kind)) {
+    return 'invalid-kind'
+  }
+  if (!SLOT_SCOPES.includes(preset.scope)) {
+    return 'invalid-scope'
+  }
+  if (!SLOT_REPLACE_RISKS.includes(preset.replaceRisk)) {
+    return 'invalid-replace-risk'
+  }
+  return null
+}
+
+/** 可选 priority 与 when; 非法值或该槽位不允许的 when 在登记期拒绝, 省略不写入收敛描述 */
 const checkPresetFields = (
-  descriptor: Record<string, unknown>
+  descriptor: Record<string, unknown>,
+  slot: SlotName
 ):
   | { ok: true; fields: { order?: number; priority?: number; when?: SlotWhen } }
   | { ok: false; problem: SlotDescriptorProblem } => {
@@ -749,7 +806,12 @@ const checkPresetFields = (
     if (typeof descriptor.when !== 'string' || !SLOT_WHEN_VALUES.includes(descriptor.when as SlotWhen)) {
       return { ok: false, problem: 'invalid-when' }
     }
-    fields.when = descriptor.when as SlotWhen
+    const when = descriptor.when as SlotWhen
+    const menuTarget = slot === SLOT_MENU_ITEM && descriptor.target === 'session' ? 'session' : undefined
+    if (!slotAllowedWhen(slot, menuTarget).includes(when)) {
+      return { ok: false, problem: 'invalid-when' }
+    }
+    fields.when = when
   }
   return { ok: true, fields }
 }
@@ -809,11 +871,19 @@ export const checkSlotDescriptor = (
     return { ok: false, problem: 'unknown-slot' }
   }
   const slot = rawSlot as SlotName
+  const catalogProblem = checkSlotCatalogEntry(slotCatalogEntry(slot))
+  if (catalogProblem !== null) {
+    return { ok: false, problem: catalogProblem }
+  }
+  const reservedProblem = checkReservedCatalogFields(descriptor)
+  if (reservedProblem !== null) {
+    return { ok: false, problem: reservedProblem }
+  }
   const id = descriptor.id
   if (typeof id !== 'string' || !PAGE_KEY_PATTERN.test(id)) {
     return { ok: false, problem: 'invalid-id' }
   }
-  const preset = checkPresetFields(descriptor)
+  const preset = checkPresetFields(descriptor, slot)
   if (!preset.ok) {
     return preset
   }
@@ -1199,13 +1269,24 @@ export const announceSlotModelRefresh = (): void => {
   announceSlotChange()
 }
 
-/** 槽位动作回调的载荷; form 是宿主收集的页面表单草稿值, 页面没有表单区块时不出现 */
+/**
+ * 消息动作回调的只读上下文; 只在消息相关动作上出现.
+ * role 是所在消息的角色, isLastMessage 与 when=last-message 同一口径, generating 是点击时当前会话是否正在生成. 不暴露 store 句柄.
+ */
+export type SlotActionMessageContext = {
+  readonly role: MessageDispatchKey
+  readonly isLastMessage: boolean
+  readonly generating: boolean
+}
+
+/** 槽位动作回调的载荷; form 是宿主收集的页面表单草稿值, 页面没有表单区块时不出现; message 只在消息相关动作上出现 */
 export type SlotActionPayload = {
   readonly slot: SlotName
   readonly id: string
   readonly actionId: string
   readonly itemKey?: string
   readonly form?: Record<string, SettingValue>
+  readonly message?: SlotActionMessageContext
 }
 
 /** 槽位动作回调的返回; refresh 为 true 时宿主重新向插件索取页面模型 */

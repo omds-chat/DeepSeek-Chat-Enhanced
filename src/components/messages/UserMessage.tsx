@@ -182,12 +182,17 @@ export const UserMessage = memo(function UserMessage({
                 }}
               />
               {pluginDispatchRows.length > 0 ? (
-                <MessageActionRowButtons messageId={message.id} rows={pluginDispatchRows} />
+                <MessageActionRowButtons
+                  messageId={message.id}
+                  rows={pluginDispatchRows}
+                  message={{ role: 'user', isLastMessage: isLast }}
+                />
               ) : null}
               {pluginUserActionRows.length > 0 ? (
                 <MessageActionRowButtons
                   messageId={message.id}
                   rows={pluginUserActionRows}
+                  message={{ role: 'user', isLastMessage: isLast }}
                   slot="message.user-actions"
                 />
               ) : null}

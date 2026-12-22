@@ -83,8 +83,21 @@ export type CoreMessageView = {
 /** 会话视图；不含分支结构与请求快照 */
 export type CoreSessionView = CoreSessionSummary & { messages: CoreMessageView[] }
 
-/** 核心向引擎广播的事件 */
-export type CoreEvent = { type: 'session:changed'; activeId: string | null }
+/** 单个会话开始或结束生成的只读变化; generating=false 表示生成结束 */
+export type CoreGenerationChange = {
+  readonly sessionId: string
+  readonly generating: boolean
+}
+
+/** 核心向引擎广播的事件; session:changed 覆盖会话切换、列表与生成状态变化 */
+export type CoreEvent = {
+  readonly type: 'session:changed'
+  readonly activeId: string | null
+  /** 当前活动会话是否正在生成 */
+  readonly generating: boolean
+  /** 本次由某会话开始或结束生成触发时出现; 普通会话切换与列表更新时缺省 */
+  readonly generation?: CoreGenerationChange
+}
 
 /** 外源请求结果 */
 export type CoreFetchResult = {

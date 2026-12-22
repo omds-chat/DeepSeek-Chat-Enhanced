@@ -22,6 +22,7 @@ import {
   type CoreApi,
   type CoreAttachmentView,
   type CoreEvent,
+  type CoreGenerationChange,
   type CoreMessageView,
   type CoreSessionSummary,
   type CoreSessionView,
@@ -102,10 +103,48 @@ const pluginDataService = (call: CoreStorageCall): unknown => {
   return null
 }
 
+const activeGenerating = (state: ReturnType<typeof useChatStore.getState>): boolean =>
+  state.activeId !== null && isSessionGenerating(state.activeId, state.streaming)
+
+/** 比较前后 streaming 表, 把新增/移除的会话还原为生成开始/结束变化 */
+const generationChanges = (
+  state: ReturnType<typeof useChatStore.getState>,
+  previous: ReturnType<typeof useChatStore.getState>
+): CoreGenerationChange[] => {
+  const changes: CoreGenerationChange[] = []
+  for (const sessionId of Object.keys(state.streaming)) {
+    if (!Object.hasOwn(previous.streaming, sessionId)) {
+      changes.push({ sessionId, generating: true })
+    }
+  }
+  for (const sessionId of Object.keys(previous.streaming)) {
+    if (!Object.hasOwn(state.streaming, sessionId)) {
+      changes.push({ sessionId, generating: false })
+    }
+  }
+  return changes
+}
+
 const subscribe = (listener: (event: CoreEvent) => void): (() => void) =>
   useChatStore.subscribe((state, previous) => {
-    if (state.activeId !== previous.activeId || state.sessions !== previous.sessions) {
-      listener({ type: 'session:changed', activeId: state.activeId })
+    const sessionsChanged =
+      state.activeId !== previous.activeId || state.sessions !== previous.sessions
+    const streamingChanged = state.streaming !== previous.streaming
+    if (!sessionsChanged && !streamingChanged) {
+      return
+    }
+    const base = {
+      type: 'session:changed' as const,
+      activeId: state.activeId,
+      generating: activeGenerating(state),
+    }
+    if (sessionsChanged) {
+      listener(base)
+    }
+    if (streamingChanged) {
+      for (const generation of generationChanges(state, previous)) {
+        listener({ ...base, generation })
+      }
     }
   })
 
@@ -177,6 +216,7 @@ export type {
   CoreAttachmentView,
   CoreCapabilityId,
   CoreEvent,
+  CoreGenerationChange,
   CoreFetchResult,
   CoreMessageView,
   CoreRequestPatch,

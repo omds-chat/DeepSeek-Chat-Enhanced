@@ -26,10 +26,14 @@ export const usePluginMenuItems = (
     when: context,
     accept: (entry) => entry.descriptor.slot === 'menu.item' && entry.descriptor.target === target,
   })
+  const messageTarget =
+    target === 'message' && extra?.messageRole !== undefined && extra.isLastMessage !== undefined
+      ? { role: extra.messageRole, isLastMessage: extra.isLastMessage }
+      : undefined
   return menuRows(entries, target, t, context).map((row) => ({
     key: 'plugin:' + row.key,
     label: row.label,
     icon: <SlotIcon />,
-    onSelect: () => dispatchActionRow(row, 'menu.item', subjectId),
+    onSelect: () => dispatchActionRow(row, 'menu.item', subjectId, messageTarget),
   }))
 }

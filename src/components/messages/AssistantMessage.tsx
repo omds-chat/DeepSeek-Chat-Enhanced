@@ -190,7 +190,11 @@ export const AssistantMessage = memo(function AssistantMessage({
               }}
             />
             {pluginActionRows.length > 0 ? (
-              <MessageActionRowButtons messageId={message.id} rows={pluginActionRows} />
+              <MessageActionRowButtons
+                messageId={message.id}
+                rows={pluginActionRows}
+                message={{ role: 'assistant', isLastMessage: isLast }}
+              />
             ) : null}
           </div>
           {isLast && canContinueReply(message) ? (

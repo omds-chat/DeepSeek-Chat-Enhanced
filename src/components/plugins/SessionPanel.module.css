@@ -1,7 +1,7 @@
 /*
  * 会话右栏面板: session.panel.section 的段落与 nav.side 的标签页共用。
- * 只在有登记项且未收起时渲染, 没有登记时这块版面不存在, 会话页保持既有外观。
- * 页头高度取 --ds-page-header-height(与会话页头同一刻度), 两者顶边对齐; 窄屏不渲染(见 SessionPanel.tsx)。
+ * 只在有可见登记项且未收起时渲染, 没有登记时这块版面不存在, 会话页保持既有外观。
+ * 页头高度取 --ds-page-header-height(与会话页头同一刻度), 两者顶边对齐; 窄屏改由会话页头入口打开整页(见 SessionPanel.tsx)。
  */
 .aside {
   display: flex;
@@ -140,4 +140,41 @@
   & svg {
     transform: scaleX(-1);
   }
+}
+
+/* 移动端右栏替代入口: 会话页头按钮打开整页, 内容复用同一份段落与标签渲染 */
+.mobilePage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  background-color: var(--dsw-alias-bg-base);
+}
+
+.mobileHead {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 60px;
+  padding: 12px 10px 4px;
+}
+
+.mobileClose {
+  margin-left: -4px;
+}
+
+.mobileTitle {
+  flex: 1;
+  min-width: 0;
+}
+
+.mobileBody {
+  padding: 8px 12px calc(16px + env(safe-area-inset-bottom));
+}
+
+.mobileToggle {
+  margin-left: 2px;
 }

@@ -34,11 +34,11 @@ core 不搬迁任何既有目录，而是在原位置把内核能力收敛成少
 | `sessions:list` | 域级读 | 会话摘要列表，不含消息 | 列表页只需要摘要，给出全文等于扩大暴露面 |
 | `sessions:read` | 域级读 | 单会话只读视图，附件只留名称、大小与是否图片 | 会话是插件最常消费的整体，逐字段拆会先制造十几个标识 |
 | `sessions:rename` | 字段级写 | 单个标题，裁剪到 120 字符 | 唯一的可写字段，写单位就是字段 |
-| `events:session` | 单点订阅 | 只广播会话变更与当前会话 id | 事件面越窄，插件越难借此推断其他状态 |
+| `events:session` | 单点订阅 | 广播会话切换/列表更新与生成起止变化；载荷带当前 `activeId` 与只读 `generating`，生成起止另带 `generation: { sessionId, generating }` | 事件面越窄，插件越难借此推断其他状态；生成起止复用同一订阅点 |
 | `notify` | 单动作 | 复用宿主文案键，不接收自由文本 | 文案与语言由宿主决定，插件不拼自然语言 |
 | `settings:locale` | 单值读 | 当前语言 | 只读，且只有一个值 |
 | `settings:surface` | 单点登记 + 只读面 + 变更订阅 | 激活期登记一份字段描述，宿主渲染设置表单；插件另有 `values()` 只读自身设置值、`overrides()` 只读逐字段的覆盖状态，并可 `onChange()` 订阅变更 | 插件只交描述、不交控件，控件形态、样式与 i18n 归宿主；登记与校验都在引擎内完成，core 侧没有实现，与 `provider:source` 同类 |
-| `ui:slot` | 单点登记 + 三个回调处理器 | 激活期用 `registerSlot(slot, descriptor)` 登记一份声明式描述 (槽位决定落点, 本版十三个槽位, 由 SLOT_CATALOG 预置 kind, scope 与 replaceRisk, 排序按 priority、order、登记序, 可带 when), 宿主按槽位渲染; 插件另可登记动作、槽位数据与文档三个回调处理器 | 插件只交描述、不交控件, 页面形态归宿主; 登记、校验与清单 slots 白名单授权都在引擎内完成, core 侧没有实现, 与 `settings:surface` 同类; 槽位数量与能力数量解耦, 扩位置只改枚举与宿主渲染. 会话摘要另增只读 `generating` |
+| `ui:slot` | 单点登记 + 三个回调处理器 | 激活期用 `registerSlot(slot, descriptor)` 登记一份声明式描述 (槽位决定落点, 本版十三个槽位, 由 SLOT_CATALOG 预置 kind、scope、replaceRisk 与 allowedWhen, 按槽位白名单校验 when, 插件不得声明 kind/scope/replaceRisk, 排序按 priority、order、登记序, 可带 when), 宿主按槽位渲染; 插件另可登记动作、槽位数据与文档三个回调处理器 | 插件只交描述、不交控件, 页面形态归宿主; 登记、校验与清单 slots 白名单授权都在引擎内完成, core 侧没有实现, 与 `settings:surface` 同类; 槽位数量与能力数量解耦, 扩位置只改枚举与宿主渲染; 移动端为可见右栏登记提供宿主整页入口, 消息动作载荷带只读 message 上下文. 会话摘要与事件另增只读 `generating`/`generation` |
 | `net:fetch` | 单一动作 | 仅 https 与 GET，读文本 | 网络是最大暴露面，只保留一种受限形态 |
 | `assets:read` | 单一动作，两种形态 | 仅 https 与回环地址，只读文本或字节，三态原样返回 | 资产类插件要按地址取资产包，而 `net:fetch` 只对内置插件开放；单开一条只读通道比放开通用联网面更可控 |
 | `assets:download` | 单一动作 | 按清单资产标识引擎代取，流式校验 SHA-512 与字节数，只有成功字节或闭集失败码 | 大体积资产不能让插件自建通道：地址与哈希钉在受信合集签名的清单里，引擎代取才能统一限流、进度与真正中止；只授予受信来源插件 |
@@ -179,15 +179,15 @@ core 原本只按「插件能力」执行，识别的是数据形状（会话、
 | `sessions.list` | `sessions:list` | 授予、限流、超时 | 一次调用 |
 | `sessions.read` | `sessions:read` | 授予、限流、超时 | 一次调用 |
 | `sessions.rename` | `sessions:rename` | 授予、限流 | 一次同步调用 |
-| `events.on` | `events:session` | 授予、挂载点判定、限流（仅登记） | 登记处理器，不逐次调用；每次登记占一个限流名额 |
+| `events.on` | `events:session` | 授予、挂载点判定、限流（仅登记） | 登记处理器，不逐次调用；每次登记占一个限流名额；`session:changed` 载荷带 `activeId`、只读 `generating`，生成开始/结束时另带 `generation: { sessionId, generating }` |
 | `ui.notify` | `notify` | 授予、限流 | 一次同步调用 |
 | `settings.locale` | `settings:locale` | 授予、限流、超时 | 一次调用 |
 | `settings.register` | `settings:surface` | 授予、限流（仅登记）、描述形态检查 | 登记一份字段描述，返回释放函数，停用随引擎清理；core 侧没有对应实现，校验与注册表都在引擎内 |
 | `settings.values` | `settings:surface` | 授予、限流 | 一次同步调用，只读自身命名空间；覆盖值优先，否则默认值，secret 字段不返回 |
 | `settings.overrides` | `settings:surface` | 授予、限流、超时 | 一次调用，只读自身命名空间的覆盖状态；`overridden` 与宿主详情页的「已修改」徽标同一口径（覆盖层里有该键即为真，与生效值是否等于默认值无关），secret 字段只回答是否已配置，不返回值；要读凭证库，因此是异步成员 |
 | `settings.onChange` | `settings:surface` | 授予、限流（仅登记） | 登记设置变更处理器，返回释放函数，停用随引擎清理；宿主门面的 `set`、`reset`、`resetAll` 成功落盘后由引擎同步回调一次，载荷带插件 id、本次变化的字段键与逐字段的变化种类（新增、修改、重置）和新覆盖状态；回调由引擎发起，不占限流名额，单个处理器抛错只写该插件的插件日志 |
-| `ui.registerSlot` | `ui:slot` | 授予、限流（仅登记）、清单 slots 白名单判定、按槽位分流的描述形态检查 | `registerSlot(slot, descriptor)` 登记一份声明式槽位描述（`slot` 是第一个参数,必须在枚举内且已写入清单 slots;描述体不带 `slot`）,返回带槽位名与页面 id 的句柄,停用随引擎清理；页面型槽位查标题、图标键与区块模型（含 64 区块与 8 KB 规模上限）,位置型与派发型槽位各查专属字段（动作键、side、tone/level、target、派发键等）,可选的 priority、order 与 when 也在此校验；core 侧没有对应实现,校验与登记表都在引擎内 |
-| `ui.onSlotAction` | `ui:slot` | 授予、槽位白名单判定、限流（仅登记） | 登记槽位动作回调；用户点击该槽位的页面动作按钮、输入区工具条按钮、消息动作行或右键菜单项时由引擎同步回调一次,载荷带槽位名、页面 id、动作键与可选的条目键（消息 id、会话 id 或 list 条目键）和表单草稿值 |
+| `ui.registerSlot` | `ui:slot` | 授予、限流（仅登记）、清单 slots 白名单判定、按槽位分流的描述形态检查 | `registerSlot(slot, descriptor)` 登记一份声明式槽位描述（`slot` 是第一个参数,必须在枚举内且已写入清单 slots;描述体不带 `slot`）,返回带槽位名与页面 id 的句柄,停用随引擎清理；页面型槽位查标题、图标键与区块模型（含 64 区块与 8 KB 规模上限）,位置型与派发型槽位各查专属字段（动作键、side、tone/level、target、派发键等）,可选的 priority、order 与 when 也在此校验，其中 `when` 必须落在该槽位 `allowedWhen` 内、`kind`/`scope`/`replaceRisk` 不得由插件声明；core 侧没有对应实现,校验与登记表都在引擎内 |
+| `ui.onSlotAction` | `ui:slot` | 授予、槽位白名单判定、限流（仅登记） | 登记槽位动作回调；用户点击该槽位的页面动作按钮、输入区工具条按钮、消息动作行或右键菜单项时由引擎同步回调一次,载荷带槽位名、页面 id、动作键与可选的条目键（消息 id、会话 id 或 list 条目键）、表单草稿值；消息相关动作另带只读 `message: { role, isLastMessage, generating }`，不暴露 store 句柄 |
 | `ui.onSlotData` | `ui:slot` | 授予、槽位白名单判定、限流（仅登记） | 登记槽位数据处理器；页面型槽位在页面视图实际渲染时、位置型与派发型槽位在宿主实际渲染对应表面且该登记项经 scope/when 与表面过滤可见时,或动作返回刷新指示时由引擎同步索取当前模型；非法、抛错或 slot/id 不一致回落到登记时的缺省模型,返回 null 表示沿用登记描述 |
 | `ui.onSlotDocument` | `ui:slot` | 授予、槽位白名单判定、限流（仅登记） | 登记页面 `document` 区块的异步文档通道；仅对已登记页面里确有该区块的页面生效,宿主在 load/save/import/export 时异步发起,单次 15 秒；同插件再次登记替换前一份 |
 | `net.getText` | `net:fetch` | 授予、限流、内置限定、超时 | 一次调用 |
@@ -270,7 +270,7 @@ core 原本只按「插件能力」执行，识别的是数据形状（会话、
 
 `settings:surface` 的落地补了第五条样本，改动面与 `provider:source` 同类：能力联合、可见集合数组、策略表与上下文构造各加一项，core 侧不留空实现；多出来的部分在引擎与宿主侧——描述校验、注册表与值读写门面合成独立模块（`pluginSettings.ts`），设置覆盖值的存储落在 dsc-core 的新宿主侧入口（`plugin-settings.ts`，不经凭证门面，与数据管理入口同法），secret 字段复用凭证库，宿主另渲染详情页表单。一个标识对应四个上下文成员（`register` 登记、`values` 与 `overrides` 两个只读、`onChange` 一个变更订阅），与 `assets:read` 一项对应两个门面方法一样，都是一个标识对多个成员。
 
-`ui:slot` 的落地补了第六条样本，改动面与 `settings:surface` 同类：能力联合、可见集合数组、策略表与上下文构造各加一项，core 侧不留空实现；多出来的部分在引擎与宿主侧——槽位枚举、清单 slots 白名单校验、页面描述校验、登记表与动作、数据、文档三个处理器的登记合成独立模块（`pluginSlots.ts`、`pluginDocuments.ts`、`slotDocumentChannel.ts`），清单另加 `slots` 字段与 `unknown-slot` 拒绝码，宿主按登记表在侧边栏导航行、会话视图标签栏与系统设置的「插件」分组里给三个面板入口型槽位一个入口，并在主区或设置分组内渲染页面区块；另外两个页面型槽位落在会话视图的可收起右栏（`session.panel.section` 是带标题的段落页，`nav.side` 是右栏标签页，两者都没有登记时右栏不渲染）；位置型与派发型槽位另有落点（输入区工具条、输入区通知条、全局通知栈、消息操作行、消息卡片、会话与消息的右键菜单、会话页头动作），宿主渲染、插件只收回调。一个标识对应四个上下文成员（`registerSlot` 登记、`onSlotAction`、`onSlotData` 与 `onSlotDocument` 三个回调登记），四个成员本身都是登记型同步调用，回调由引擎发起、不占限流名额；文档通道回调由宿主异步发起，单次 15 秒超时。
+`ui:slot` 的落地补了第六条样本，改动面与 `settings:surface` 同类：能力联合、可见集合数组、策略表与上下文构造各加一项，core 侧不留空实现；多出来的部分在引擎与宿主侧——槽位枚举、清单 slots 白名单校验、页面描述校验、登记表与动作、数据、文档三个处理器的登记合成独立模块（`pluginSlots.ts`、`pluginDocuments.ts`、`slotDocumentChannel.ts`），清单另加 `slots` 字段与 `unknown-slot` 拒绝码，宿主按登记表在侧边栏导航行、会话视图标签栏与系统设置的「插件」分组里给三个面板入口型槽位一个入口，并在主区或设置分组内渲染页面区块；另外两个页面型槽位落在会话视图的可收起右栏（`session.panel.section` 是带标题的段落页，`nav.side` 是右栏标签页，两者都没有可见登记时桌面右栏不渲染，移动端为可见右栏登记提供宿主整页入口）；位置型与派发型槽位另有落点（输入区工具条、输入区通知条、全局通知栈、消息操作行、消息卡片、会话与消息的右键菜单、会话页头动作），宿主渲染、插件只收回调。槽位登记按目录校验 allowedWhen 并拒绝插件声明 kind/scope/replaceRisk；消息相关动作的同步回调带只读 message 上下文。一个标识对应四个上下文成员（`registerSlot` 登记、`onSlotAction`、`onSlotData` 与 `onSlotDocument` 三个回调登记），四个成员本身都是登记型同步调用，回调由引擎发起、不占限流名额；文档通道回调由宿主异步发起，单次 15 秒超时。
 
 供应端点侧另有一条独立的标识轴：九个端点能力标识有自己的一份常量表与联合类型，与核心能力标识不共用词表。它们不进入插件清单，只在供应端点描述的能力清单里出现，因此不扩大上面那条改动面；代价是多一处需要手工同步的副本，已记在上表中。
 

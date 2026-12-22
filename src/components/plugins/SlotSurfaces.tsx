@@ -11,7 +11,11 @@ import {
   overlayNoticeGroups,
   type MessageCardRow,
 } from './slotProjection.js'
-import { dispatchActionRow, dispatchMessageAction } from './slotActions.js'
+import {
+  dispatchActionRow,
+  dispatchMessageAction,
+  type MessageActionTarget,
+} from './slotActions.js'
 import type { MessageDispatchKey } from '../dsc-plugin-engine/index.js'
 import styles from './PluginSlots.module.css'
 
@@ -145,10 +149,12 @@ export const PluginNoticeStack = () => {
 export const MessageActionRowButtons = ({
   messageId,
   rows,
+  message,
   slot = 'message.actions',
 }: {
   messageId: string
   rows: readonly { key: string; pluginId: string; id: string; actionId: string; label: string }[]
+  message: MessageActionTarget
   slot?: 'message.actions' | 'message.user-actions' | 'message.card'
 }) => (
   <>
@@ -157,7 +163,7 @@ export const MessageActionRowButtons = ({
         key={row.key}
         type="button"
         className={styles.messageActionButton}
-        onClick={() => dispatchMessageAction(row, messageId, slot)}
+        onClick={() => dispatchMessageAction(row, messageId, message, slot)}
       >
         {row.label}
       </button>
@@ -188,7 +194,12 @@ export const MessagePluginCards = ({
   return (
     <div className={styles.messageCards}>
       {cards.map((card) => (
-        <MessagePluginCard key={card.key} messageId={messageId} card={card} />
+        <MessagePluginCard
+          key={card.key}
+          messageId={messageId}
+          card={card}
+          message={{ role, isLastMessage: isLast }}
+        />
       ))}
     </div>
   )
@@ -197,16 +208,23 @@ export const MessagePluginCards = ({
 const MessagePluginCard = ({
   messageId,
   card,
+  message,
 }: {
   messageId: string
   card: MessageCardRow
+  message: MessageActionTarget
 }) => (
   <div className={styles.messageCard}>
     <div className={styles.messageCardTitle}>{card.title}</div>
     {card.text === '' ? null : <div className={styles.messageCardText}>{card.text}</div>}
     {card.actions.length === 0 ? null : (
       <div className={styles.messageCardActions}>
-        <MessageActionRowButtons messageId={messageId} rows={card.actions} slot="message.card" />
+        <MessageActionRowButtons
+          messageId={messageId}
+          rows={card.actions}
+          message={message}
+          slot="message.card"
+        />
       </div>
     )}
   </div>

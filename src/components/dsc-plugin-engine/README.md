@@ -188,6 +188,18 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 
 `provider:source` 与 `chat:request` 同类：它在 `CORE_CAPABILITIES` 内、插件可以申请,但 core 侧没有对应实现,登记与合并都在引擎内完成。区别是它约束的是「能不能声明供应端点」,不约束「能不能执行」。执行另有一条插件可见能力 `provider:run`,背后落到引擎专用的 `source:run`;插件拿不到 `source:run` 这个标识,也拿不到端点描述以外的任何凭证。两条能力分开的理由:声明是交描述,执行会花用户填的 Key 与端点额度,授权单位不该相同。
 
+### 会话事件（events:session）
+
+`context.events.on('session:changed', handler)` 只在清单同时申请能力 `events:session` 并声明挂载点 `session:changed` 后可用;每次登记占一次 `events:session` 名额,之后的事件回调由引擎发起、不占名额。回调载荷为 `{ type: 'session:changed', activeId, generating, generation? }`:
+
+| 字段 | 含义 |
+|:---:|:---|
+| `activeId` | 当前活动会话 id;没有活动会话时为 `null` |
+| `generating` | 只读回答当前活动会话是否正在生成回复 |
+| `generation` | 只在某个会话开始或结束生成时出现,为 `{ sessionId, generating }`;开始为 `true`,结束为 `false`,可能是后台会话 |
+
+活动会话切换与会话列表更新广播不带 `generation` 的事件;`streaming` 表中某会话新增或移除时广播对应 `generation` 变化。同一插件在一次激活内最多登记 5 个事件处理器,处理器抛错只写该插件日志。会话摘要与 `sessions.list` / `sessions.read` 同样带只读 `generating`;生成起止复用 `events:session` 与 `session:changed` 订阅,不新增能力或挂载点,也不暴露 store 句柄。
+
 ### net:fetch 的可见性
 
 `net:fetch` 只对内置插件开放。引擎启动时把 `builtin.ts` 里的插件 id 登记进注册表;安装校验时若清单申请了 `net:fetch` 而 id 不在集合内,直接返回 `unknown-capability`,第三方插件无法把它与一个不存在的能力区分开。能力调用层会再校验一次,防止绕过安装校验直接拿到 `context.net`。
@@ -373,7 +385,7 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 
 ### 插件 UI 槽位（ui:slot）
 
-第三方插件可以在清单里申请能力 `ui:slot`,用清单的 `slots` 白名单逐个声明要登记的槽位,在激活期用 `context.ui.registerSlot(slot, descriptor)` 登记一份声明式描述,宿主按 `slot` 把内容渲染到对应落点;描述体不带 `slot` 字段。能力只有一个,位置不止一个:槽位名是引擎侧的封闭枚举(`SLOT_NAMES`),新增落点只扩枚举与宿主渲染,不新增能力标识。位置数量与能力数量解耦,对齐 dsh「一个注册 API 覆盖全部位置」的取舍。DeepSeek-Chat-Enhanced 本版开放十三个槽位。每个槽位在 `SLOT_CATALOG` 里预置 kind, scope 与 replaceRisk,插件只能按该预设登记。本轮不开放 replace,也不开放 takeover。语义与落点:
+第三方插件可以在清单里申请能力 `ui:slot`,用清单的 `slots` 白名单逐个声明要登记的槽位,在激活期用 `context.ui.registerSlot(slot, descriptor)` 登记一份声明式描述,宿主按 `slot` 把内容渲染到对应落点;描述体不带 `slot` 字段。能力只有一个,位置不止一个:槽位名是引擎侧的封闭枚举(`SLOT_NAMES`),新增落点只扩枚举与宿主渲染,不新增能力标识。位置数量与能力数量解耦,对齐 dsh「一个注册 API 覆盖全部位置」的取舍。DeepSeek-Chat-Enhanced 本版开放十三个槽位。每个槽位在 `SLOT_CATALOG` 里预置 kind, scope, replaceRisk 与 allowedWhen,插件只能按该预设登记。插件描述不得声明 `kind`、`scope` 或 `replaceRisk`,出现即按 `invalid-kind` / `invalid-scope` / `invalid-replace-risk` 拒绝;目录自检也只看开放口径,`kind` 必须是 `add` 或 `dispatch`,本轮不开放 replace,也不开放 takeover。语义与落点:
 
 | 槽位 | 类型 | 落点 | 语义 |
 |:---:|:---:|:---:|:---:|
@@ -393,6 +405,16 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 
 槽位预设目录如下。`scope=session` 的槽位在无活动会话时不投影,`scope=root` 的槽位不受此限。描述可带可选 `priority` 与 `when`。排序先按 `priority` 升序(数值越小越靠前,未给按 0),同值再按 `order` 升序(未给按 0),再按登记序。`when` 词表是 `always`、`has-session`、`no-session`、`idle`、`generating`、`assistant-message`、`user-message`、`last-message`。非法值登记期按 `invalid-when` 拒绝。宿主按当前会话、生成状态、消息角色与末轮标志求值,插件不交函数;不命中不渲染。`always` 恒命中;`has-session`/`no-session` 对应有无活动会话;`idle` 为有活动会话且未在生成,`generating` 为当前活动会话正在生成;`assistant-message`/`user-message` 按所在消息的角色命中;`last-message` 表示属于最后一轮的消息: 最后一条消息总是命中,最后一条为 assistant 时紧邻其前的 user 消息也命中,其余消息(包括末尾连续两条 user 时较早的那条)不命中,不按角色限定。消息角色与末轮标志只在消息落点提供,非消息槽位上的这三个条件不命中。
 
+每个槽位的 `allowedWhen` 是登记期白名单,不在集合内的值同词表外值一样按 `invalid-when` 拒绝;省略 `when` 仍按 `always`,不写入收敛描述。
+
+| 槽位范围 | 槽位 | 允许的 `when` |
+|:---:|:---|:---|
+| 根作用域页面/通知 | `nav.panel`、`settings.page`、`overlay.notice` | `always`、`has-session`、`no-session` |
+| 会话作用域非消息槽位 | `conversation.tabs`、`session.panel.section`、`nav.side`、`composer.toolbar`、`composer.notice`、`conversation.header.actions`、`menu.item`(`target=session`) | `always`、`has-session`、`idle`、`generating` |
+| 消息相关槽位 | `message.actions`、`message.user-actions`、`message.card`、`menu.item`(`target=message`) | 会话作用域集合再加 `assistant-message`、`user-message`、`last-message` |
+
+`menu.item` 按 `target` 收窄: `target=session` 时不含消息角色与末轮条件,`target=message` 才允许后三项。
+
 | 槽位 | kind | scope | replaceRisk |
 |:---:|:---:|:---:|:---:|
 | `nav.panel` | add | root | none |
@@ -409,9 +431,9 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 | `conversation.header.actions` | add | session | shadows-shipped-ui |
 | `message.card` | dispatch | session | none |
 
-这是可选项。插件不登记就没有任何入口,界面保持既有行为:没有 `nav.panel` 登记时导航行区域只有插件面板一行,没有 `conversation.tabs` 登记时标签栏整块不渲染,其余槽位同理。会话右栏的两个槽位同样可选:两者都没有登记时右栏整块不存在。与 `settings:surface` 同法,插件只交描述、不交控件:控件形态、样式与 i18n 全部归宿主。
+这是可选项。插件不登记就没有任何入口,界面保持既有行为:没有 `nav.panel` 登记时导航行区域只有插件面板一行,没有 `conversation.tabs` 登记时标签栏整块不渲染,其余槽位同理。会话右栏的两个槽位同样可选:两者都没有可见登记时桌面右栏整块不存在,移动端也不显示入口按钮;移动端在会话页头显示宿主入口,点击打开承接同一份段落/标签与 PluginPageBlocks 的整页面板,并可按返回按钮回到会话。与 `settings:surface` 同法,插件只交描述、不交控件:控件形态、样式与 i18n 全部归宿主。
 
-登记与校验实现在 `pluginSlots.ts`,与设置表面同法:只登记描述、不执行;校验即拒绝,槽位不在枚举(`unknown-slot`)、槽位未写入清单 `slots` 白名单(`slot-not-granted`)、同槽位内 id 与其他插件重复(`duplicate-id`)、非法 id、非法文案、非法图标键、非法排序(`invalid-order`)、非法 `priority`(`invalid-priority`)、非法 `when`(`invalid-when`)、非法 `side`(`invalid-side`)、非法派发键(`invalid-key`)、非法动作键(`invalid-action-key`)、非法 `tone`(`invalid-tone`)/`level`(`invalid-level`)、非法 `target`(`invalid-target`)、空区块、超过 64 个区块、重复区块 id、未知区块类型、非法条目、非法动作、非法说明文字、非法表单字段、跨区块重复字段键、超规模都让整份注册失败,抛 `PluginSlotError`,`code` 是结构化的问题码,同时提示 `pluginSlotRejected`(白名单缺失另提示 `pluginSlotNotGranted`)。清单层面的校验在安装期完成:`slots` 里出现枚举之外的槽位名按 `unknown-slot` 拒绝安装。登记返回带槽位名与页面 id 的句柄,释放函数进入插件的 disposer 集合,停用随引擎清理(激活中途失败同样撤销);同一插件重复登记同 id 槽位时替换前一份,保留原登记序,旧句柄的释放不撤销新登记。
+登记与校验实现在 `pluginSlots.ts`,与设置表面同法:只登记描述、不执行;校验即拒绝,槽位不在枚举(`unknown-slot`)、槽位未写入清单 `slots` 白名单(`slot-not-granted`)、同槽位内 id 与其他插件重复(`duplicate-id`)、非法 id、非法文案、非法图标键、非法排序(`invalid-order`)、非法 `priority`(`invalid-priority`)、非法或该槽位不允许的 `when`(`invalid-when`)、非法 `kind`(`invalid-kind`)、`scope`(`invalid-scope`)、`replaceRisk`(`invalid-replace-risk`)、非法 `side`(`invalid-side`)、非法派发键(`invalid-key`)、非法动作键(`invalid-action-key`)、非法 `tone`(`invalid-tone`)/`level`(`invalid-level`)、非法 `target`(`invalid-target`)、空区块、超过 64 个区块、重复区块 id、未知区块类型、非法条目、非法动作、非法说明文字、非法表单字段、跨区块重复字段键、超规模都让整份注册失败,抛 `PluginSlotError`,`code` 是结构化的问题码,同时提示 `pluginSlotRejected`(白名单缺失另提示 `pluginSlotNotGranted`)。清单层面的校验在安装期完成:`slots` 里出现枚举之外的槽位名按 `unknown-slot` 拒绝安装。登记返回带槽位名与页面 id 的句柄,释放函数进入插件的 disposer 集合,停用随引擎清理(激活中途失败同样撤销);同一插件重复登记同 id 槽位时替换前一份,保留原登记序,旧句柄的释放不撤销新登记。
 
 页面型槽位(`nav.panel`、`conversation.tabs`、`settings.page`、`session.panel.section`、`nav.side`)的描述形态(五个槽位共用同一份字段,只是落点不同):
 
@@ -455,9 +477,11 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 
 | 处理器 | 登记 | 回调时机 |
 |:---:|:---:|:---:|
-| 动作 | `context.ui.onSlotAction(slot, handler)` | 用户点击该槽位上的动作按钮、工具条按钮、消息动作行或菜单项时,引擎同步回调一次,载荷 `{ slot, id, actionId, itemKey?, form? }`;`slot` 一定出现(同一份回调可服务多个槽位),`itemKey` 在 list 逐条动作、消息操作行(消息 id)与菜单项(会话 id 或消息 id)上出现,`form` 是宿主收集的页面表单区块当前草稿值,页面没有表单区块时不出现 |
+| 动作 | `context.ui.onSlotAction(slot, handler)` | 用户点击该槽位上的动作按钮、工具条按钮、消息动作行或菜单项时,引擎同步回调一次,载荷 `{ slot, id, actionId, itemKey?, form?, message? }`;`slot` 一定出现(同一份回调可服务多个槽位),`itemKey` 在 list 逐条动作、消息操作行(消息 id)与菜单项(会话 id 或消息 id)上出现,`form` 是宿主收集的页面表单区块当前草稿值,页面没有表单区块时不出现,`message` 只在消息动作上一并给出只读上下文 |
 | 槽位数据 | `context.ui.onSlotData(slot, handler)` | 宿主实际渲染页面或位置/派发面、或动作返回刷新指示时,引擎同步索取当前模型,传槽位名与登记 id;处理器同步返回同槽位描述,返回 null 表示沿用登记时的描述。页面型槽位回流页面模型;位置型与派发型槽位允许回流同槽位描述以刷新文案与动作模型。仅对宿主实际渲染的页面或位置/派发面读取,且该类表面只对最终会渲染的可见登记项索取;公共登记表读取不调用。非法、抛错或 slot/id 不一致时回落到登记描述 |
 | 文档通道 | `context.ui.onSlotDocument(slot, handler)` | 只对已登记页面里的 `document` 区块生效。处理器提供 `load` 与 `save`,可选 `importText` 与 `exportDocument`;宿主在进入文档、保存、导入或导出时异步调用,单次 15 秒超时。同插件再次登记替换前一份 |
+
+`message` 只读上下文只在 `message.actions`、`message.user-actions`、`message.card` 的动作按钮与 `menu.item`(`target=message`)的菜单项点击载荷上出现,形状为 `{ role: 'user' | 'assistant', isLastMessage: boolean, generating: boolean }`:`role` 是点击所在消息的角色,`isLastMessage` 与 `last-message` when 同一口径,`generating` 是点击时当前活动会话是否正在生成。它是值拷贝快照,不暴露 store 句柄;其它槽位的动作不带 `message`。
 
 回调的约定:
 
@@ -467,7 +491,7 @@ unload       → 移除记录   （存在已启用的依赖方时拒绝）
 - 槽位数据只在宿主实际渲染且该登记项可见时调用:页面型走页面模型,仅页面视图实际渲染时读取(页面重新登记或刷新指示也会重读);位置型与派发型由当前表面在 scope/when 与自身过滤(角色、side、target、菜单是否打开、消息是否处于可操作状态等)都命中后才读取,隐藏项、未挂载表面与 `engine.slots()`、`useSlotRegistry` 等公共登记表读取不触发;页面型槽位不进入位置型刷新路径。`when` 与 `scope=session` 只决定宿主是否投影/渲染,不改变登记表的存在与排序。
 - 页面表单的值只活在宿主侧的脏值生命周期里(改动即脏、字段级非法给出问题文案、可重置为默认),没有落盘动作;用户点击动作按钮时,宿主把当前草稿值随载荷交给插件。
 
-宿主 UI:页面型槽位不在插件面板里。主区面板收敛为单一命名空间 `activePanelId: null | 'plugins' | { slot, pluginId, id }`(null 是会话,与 dsh 的 `MainPanelId | null` 同构);选中会话一律回到 null,落点在会话库的 `selectSession` 与 `newChat`。侧边栏在会话分组之上有一条独立的导航行区域:静态的插件面板行在前,其后是全部 `nav.panel` 登记项(图标加标题,按 priority 升序、再按 order 升序、再按登记序排列);侧边栏底部没有插件开关按钮,面板不是开关语义,点击即切换到该面板,再次点击当前面板行不切回会话。会话视图顶部有标签栏:默认项「对话」在前,其余为 `conversation.tabs` 登记项;选中插件标签时主区整块换成该插件页面,标签切换不改会话上下文,再次点「对话」回到会话。系统设置的「插件」分组只在有 `settings.page` 登记项时出现,列出全部登记项(页面标题 + 插件名),点进去在同一分组内渲染该页面并有「返回插件列表」。会话视图右侧面板是另外两个页面型槽位的落点:右栏默认展开,页头右侧有一个开关(图标是左栏面板图标的水平镜像),收起后页头只留该开关、右栏不占宽。有 `session.panel.section` 登记时右栏有一个默认页,全部登记项按 priority 升序、再按 order 升序、再按登记序逐段排下来,每段由宿主画标题、其下按区块顺序渲染;有 `nav.side` 登记时页头出现标签栏,标签多于一个才画标签栏(只有一个标签时直接显示该标签的标题),默认页的标签文案是「会话面板」。右栏换标签不改主区(不写 `activePanelId`)、不改会话上下文,与主区面板是两套状态;窄屏没有右栏的位置,两个右栏槽位在窄屏不渲染。页面顶部是回到会话的面包屑;桌面端侧边栏收起为集成窄导航轨时,逐面板保留一个图标入口(鼠标悬停或键盘聚焦显示面板标题),与 dsh 收起 rail 的逐面板图标一致;移动端仍使用抽屉,不出现窄轨。五个页面型槽位共用同一份区块渲染器(`PluginPageBlocks.tsx`):主区整页、设置里的插件页、右栏段落与右栏标签页只是外壳不同,控件、脏值生命周期与刷新语义完全一致;右栏段落与标签页各自持一份页面模型与表单草稿,互不影响。页面模型只在页面视图实际渲染时读取,槽位重新登记或动作返回刷新指示时重读;收起的右栏、窄屏下没有位置的右栏与未进入的页面不读取页面模型。页面主体按区块顺序渲染,表单区块复用设置详情页的控件与样式 token;动作按钮触发引擎回调,返回刷新指示时立即重新索取模型。
+宿主 UI:页面型槽位不在插件面板里。主区面板收敛为单一命名空间 `activePanelId: null | 'plugins' | { slot, pluginId, id }`(null 是会话,与 dsh 的 `MainPanelId | null` 同构);选中会话一律回到 null,落点在会话库的 `selectSession` 与 `newChat`。侧边栏在会话分组之上有一条独立的导航行区域:静态的插件面板行在前,其后是全部 `nav.panel` 登记项(图标加标题,按 priority 升序、再按 order 升序、再按登记序排列);侧边栏底部没有插件开关按钮,面板不是开关语义,点击即切换到该面板,再次点击当前面板行不切回会话。会话视图顶部有标签栏:默认项「对话」在前,其余为 `conversation.tabs` 登记项;选中插件标签时主区整块换成该插件页面,标签切换不改会话上下文,再次点「对话」回到会话。系统设置的「插件」分组只在有 `settings.page` 登记项时出现,列出全部登记项(页面标题 + 插件名),点进去在同一分组内渲染该页面并有「返回插件列表」。会话视图右侧面板是另外两个页面型槽位的落点:右栏默认展开,页头右侧有一个开关(图标是左栏面板图标的水平镜像),收起后页头只留该开关、右栏不占宽。有 `session.panel.section` 登记时右栏有一个默认页,全部登记项按 priority 升序、再按 order 升序、再按登记序逐段排下来,每段由宿主画标题、其下按区块顺序渲染;有 `nav.side` 登记时页头出现标签栏,标签多于一个才画标签栏(只有一个标签时直接显示该标签的标题),默认页的标签文案是「会话面板」。右栏换标签不改主区(不写 `activePanelId`)、不改会话上下文,与主区面板是两套状态;桌面端两个右栏槽位渲染在可收起右栏,窄屏没有并排右栏的位置,会话页头只在右栏有当前可见登记时显示宿主入口按钮,点击打开宿主整页(含关闭返回、同样的段落/标签与 PluginPageBlocks 内容),没有可见登记时不显示按钮。页面顶部是回到会话的面包屑;桌面端侧边栏收起为集成窄导航轨时,逐面板保留一个图标入口(鼠标悬停或键盘聚焦显示面板标题),与 dsh 收起 rail 的逐面板图标一致;移动端仍使用抽屉,不出现窄轨。五个页面型槽位共用同一份区块渲染器(`PluginPageBlocks.tsx`):主区整页、设置里的插件页、右栏段落与右栏标签页只是外壳不同,控件、脏值生命周期与刷新语义完全一致;右栏段落与标签页各自持一份页面模型与表单草稿,互不影响。页面模型只在页面视图实际渲染时读取,槽位重新登记或动作返回刷新指示时重读;收起的右栏、移动端未打开的整页面板与未进入的页面不读取页面模型;移动端打开后按当前可见段落/标签各自持页面模型与表单草稿,与桌面右栏口径一致。页面主体按区块顺序渲染,表单区块复用设置详情页的控件与样式 token;动作按钮触发引擎回调,返回刷新指示时立即重新索取模型。
 
 位置型与派发型槽位的宿主落点:`composer.toolbar` 按 `side` 分到工具条左右,缺省右侧;没有登记时工具条保持原样。`composer.notice` 的通知条在输入卡顶部、附件轨之上,左侧色条随 `tone` 着色,正文为空串的登记不渲染。`overlay.notice` 是右上角的通知栈:同一插件的多条通知合并成一张悬浮卡片,卡片头部是插件名,逐条按 `level` 着色,栈本身不拦截页面点击(卡片可点)。`message.actions` 按消息角色派发:缺省出现在助手消息的复制、朗读、重新生成之后;`key=user` 时出现在用户消息底部动作行。`message.user-actions` 只挂在用户消息底部动作行。`message.card` 按角色挂在对应消息上,只渲染标题、正文与可选动作。`conversation.header.actions` 渲染在会话页头。`menu.item` 排在会话行与消息右键菜单的宿主项之后;`target=message` 同时覆盖用户消息与助手消息。宿主右键菜单是跟随光标的悬浮卡片(点外部或 Esc 关闭),不是原生菜单。不做路由、不做模态遮罩,遵守界面交互禁令(只用气泡通知与悬浮卡片)。会话摘要另增只读 `generating`,供 `when` 与插件读取当前是否在生成;不新增写能力,不暴露 store。
 
