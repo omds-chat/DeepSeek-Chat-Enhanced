@@ -720,4 +720,7 @@ export const zh = {
   pageVersionRefresh: '刷新到最新版',
   pageVersionOpenPrevious: '打开旧版本',
   pageVersionLater: '稍后处理',
+  offlineShellTitle: '当前处于离线状态',
+  offlineShellBody:
+    '已打开缓存的应用界面，但聊天、模型调用等联网功能需要网络连接。恢复网络后即可继续使用。',
 } as const

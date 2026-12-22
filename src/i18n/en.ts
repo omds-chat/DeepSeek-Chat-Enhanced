@@ -777,4 +777,7 @@ export const en = {
   pageVersionRefresh: 'Refresh to latest',
   pageVersionOpenPrevious: 'Open previous version',
   pageVersionLater: 'Later',
+  offlineShellTitle: 'You are offline',
+  offlineShellBody:
+    'The cached app interface is open, but chatting, model calls and other online features need a network connection. They will work again when you are back online.',
 } satisfies Record<keyof typeof zh, string>

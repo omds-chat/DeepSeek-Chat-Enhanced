@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from '@rspack/cli'
-import { rspack, type Configuration } from '@rspack/core'
+import { rspack, type Compiler, type Configuration } from '@rspack/core'
+import {
+  OFFLINE_MANIFEST_FILENAME,
+  OFFLINE_SW_FILENAME,
+  buildOfflineShellFiles,
+} from './src/services/offline/build.js'
 
 const targets = ['chrome >= 105', 'edge >= 105', 'safari >= 16', 'firefox >= 110']
 const root = path.dirname(fileURLToPath(import.meta.url))
@@ -18,6 +23,32 @@ const { version } = JSON.parse(
  * 未设置时回落 package.json 的版本号,本地开发语义不变
  */
 const displayVersion = process.env.DS_CHAT_DISPLAY_VERSION?.trim() || version
+
+/** 在最终产物清单稳定后生成离线 manifest 与带内容版本号的 Service Worker */
+class OfflineShellPlugin {
+  apply(compiler: Compiler) {
+    compiler.hooks.thisCompilation.tap('OfflineShellPlugin', (compilation) => {
+      compilation.hooks.processAssets.tap(
+        { name: 'OfflineShellPlugin', stage: rspack.Compilation.PROCESS_ASSETS_STAGE_REPORT },
+        () => {
+          const assets = compilation.getAssets().map((asset) => ({
+            name: asset.name,
+            content: new Uint8Array(asset.source.buffer()),
+          }))
+          const files = buildOfflineShellFiles(displayVersion, assets)
+          compilation.emitAsset(
+            OFFLINE_SW_FILENAME,
+            new rspack.sources.RawSource(files.serviceWorker)
+          )
+          compilation.emitAsset(
+            OFFLINE_MANIFEST_FILENAME,
+            new rspack.sources.RawSource(files.manifest)
+          )
+        }
+      )
+    })
+  }
+}
 
 const cssLoader = {
   loader: 'builtin:lightningcss-loader',
@@ -258,8 +289,11 @@ export const createConfig = ({
         patterns: [
           { from: path.resolve(root, 'LICENSE'), to: 'LICENSE', toType: 'file' },
           { from: path.resolve(root, 'src/favicon.ico'), to: 'favicon.ico', toType: 'file' },
+          { from: path.resolve(root, 'src/icon-192.png'), to: 'icon-192.png', toType: 'file' },
+          { from: path.resolve(root, 'src/icon-512.png'), to: 'icon-512.png', toType: 'file' },
         ],
       }),
+      new OfflineShellPlugin(),
     ],
     performance: { hints: false },
     // 开发服务器跟随 .env: 端口与主机由 DS_CHAT_PAGES_LINK 解析，未设置时回落到默认值

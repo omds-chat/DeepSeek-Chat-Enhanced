@@ -28,6 +28,7 @@ import { Toast } from '../components/base/Toast.js'
 import { PluginNoticeStack } from '../components/plugins/SlotSurfaces.js'
 import { DownloadCards } from '../components/plugins/DownloadCards.js'
 import { VersionNotice } from '../components/base/VersionNotice.js'
+import { OfflineNotice } from '../components/base/OfflineNotice.js'
 import { showToast } from '../components/base/toastState.js'
 import { onUploadNotice } from '../services/attachments.js'
 import { Button } from '../components/base/Button.js'
@@ -170,6 +171,7 @@ export const App = () => {
         <SearchPanel />
       </div>
       <SettingsDialog />
+      <OfflineNotice />
       <VersionNotice />
       <Toast />
       {/* 插件经 overlay.notice 登记的全局面板通知; 按插件分组合并成悬浮卡片 */}
