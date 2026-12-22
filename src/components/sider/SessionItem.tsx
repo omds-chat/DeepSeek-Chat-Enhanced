@@ -30,7 +30,7 @@ export const SessionItem = memo(function SessionItem({
   const restoreFocusRef = useRef(false)
   // 右键菜单: 宿主项(重命名、删除)之后追加插件经 menu.item 登记的自定义项
   const contextMenu = useContextMenu()
-  const pluginItems = usePluginMenuItems('session', session.id)
+  const pluginItems = usePluginMenuItems('session', session.id, undefined, contextMenu.point !== null)
 
   useEffect(() => {
     if (editing || !restoreFocusRef.current) {

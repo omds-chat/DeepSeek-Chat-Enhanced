@@ -55,15 +55,22 @@ export const UserMessage = memo(function UserMessage({
   const sendingRef = useRef(false)
   const isMobile = useIsMobile()
   const canSend = !busy && (draft.trim() !== '' || message.files.length > 0)
-  const entries = useRefreshableSlotEntries(['message.actions', 'message.user-actions'])
   const slotContext = useSlotHostContext({ messageRole: 'user', isLastMessage: isLast })
+  const contextMenu = useContextMenu()
+  const entries = useRefreshableSlotEntries(['message.actions', 'message.user-actions'], {
+    when: slotContext,
+    enabled: !editing,
+    accept: (entry) =>
+      entry.descriptor.slot === 'message.user-actions' ||
+      (entry.descriptor.slot === 'message.actions' &&
+        (entry.descriptor.key ?? 'assistant') === 'user'),
+  })
   const pluginDispatchRows = messageActionRows(entries, t, 'user', slotContext)
   const pluginUserActionRows = messageUserActionRows(entries, t, slotContext)
   const pluginMenuItems = usePluginMenuItems('message', message.id, {
     messageRole: 'user',
     isLastMessage: isLast,
-  })
-  const contextMenu = useContextMenu()
+  }, contextMenu.point !== null)
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current

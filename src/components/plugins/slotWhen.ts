@@ -13,6 +13,7 @@ export type SlotWhenContext = {
   readonly hasSession: boolean
   readonly generating: boolean
   readonly messageRole?: 'user' | 'assistant'
+  /** last-message: 属于最后一轮; 最后一条, 或最后一条为助手时紧邻其前的用户消息 */
   readonly isLastMessage?: boolean
 }
 

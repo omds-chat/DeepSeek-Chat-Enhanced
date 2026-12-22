@@ -297,8 +297,8 @@ export type PluginEngine = {
   /** 已登记的全部 UI 槽位；宿主据此给每个登记项一个入口 */
   slots(): SlotEntry[]
   /**
-   * 读一个槽位页面的当前模型：插件实现 ui:slot-data 时向插件索取，
-   * 否则用登记时的描述静态显示；页面不存在（未登记或插件已停用）时拒绝。
+   * 读一个槽位的当前模型：页面型取页面模型，位置型与派发型可回流同槽位描述；
+   * 插件用 onSlotData 登记了处理器时向其索取，否则用登记时的描述静态显示；未登记或已停用时拒绝。
    */
   readSlot(pluginId: string, slot: SlotName, id: string): SlotModelResult
   /** 分发一次槽位动作；refresh 为 true 时宿主随后调 readSlot 重新索取模型 */

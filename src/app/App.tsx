@@ -20,7 +20,10 @@ import { SettingsPage } from '../components/settings/SettingsPage.js'
 import { PluginPanel } from '../components/plugins/PluginPanel.js'
 import { PluginPageView } from '../components/plugins/PluginPageView.js'
 import { bindPluginViewLifecycle } from '../components/plugins/pluginViewLifecycle.js'
-import { usePluginView } from '../components/plugins/pluginViewState.js'
+import { asSlotPage, usePluginView } from '../components/plugins/pluginViewState.js'
+import { useSlotRegistry } from '../components/plugins/useSlotRegistry.js'
+import { useSlotHostContext } from '../components/plugins/useSlotHostContext.js'
+import { visibleSlotEntries } from '../components/plugins/slotWhen.js'
 import { Toast } from '../components/base/Toast.js'
 import { PluginNoticeStack } from '../components/plugins/SlotSurfaces.js'
 import { DownloadCards } from '../components/plugins/DownloadCards.js'
@@ -63,6 +66,19 @@ export const App = () => {
   // 主区面板的单一命名空间: null 是会话, 'plugins' 是插件面板, 'settings' 是设置整页,
   // 其余是插件槽位页
   const activePanelId = usePluginView((state) => state.activePanelId)
+  const { entries: slotEntries } = useSlotRegistry()
+  const slotContext = useSlotHostContext()
+  const activeSlotPage = asSlotPage(activePanelId)
+  // when 或会话作用域失效时先不渲染旧页, 状态清理由 pluginViewLifecycle 同步收口
+  const activeSlotPageVisible =
+    activeSlotPage === null ||
+    visibleSlotEntries(slotEntries, slotContext).some(
+      (entry) =>
+        entry.slot === activeSlotPage.slot &&
+        entry.pluginId === activeSlotPage.pluginId &&
+        entry.id === activeSlotPage.id
+    )
+  const renderedPanelId = activeSlotPageVisible ? activePanelId : null
 
   usePreventPageScroll(isMobile)
 
@@ -108,11 +124,11 @@ export const App = () => {
             </div>
           ) : null}
           <div className={styles.content}>
-            {activePanelId === 'settings' ? (
+            {renderedPanelId === 'settings' ? (
               <SettingsPage siderCollapsed={siderCollapsed} />
-            ) : activePanelId !== null && typeof activePanelId === 'object' ? (
-              <PluginPageView page={activePanelId} siderCollapsed={siderCollapsed} />
-            ) : activePanelId === 'plugins' ? (
+            ) : renderedPanelId !== null && typeof renderedPanelId === 'object' ? (
+              <PluginPageView page={renderedPanelId} siderCollapsed={siderCollapsed} />
+            ) : renderedPanelId === 'plugins' ? (
               <PluginPanel />
             ) : !ready || (activeId !== null && !session) ? (
               <div className={styles.loadingView}>

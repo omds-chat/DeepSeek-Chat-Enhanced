@@ -16,11 +16,16 @@ import { useSlotHostContext } from './useSlotHostContext.js'
 export const usePluginMenuItems = (
   target: MenuTarget,
   subjectId: string,
-  extra?: { readonly messageRole?: 'user' | 'assistant'; readonly isLastMessage?: boolean }
+  extra?: { readonly messageRole?: 'user' | 'assistant'; readonly isLastMessage?: boolean },
+  enabled = true
 ): ContextMenuItem[] => {
   const t = useTranslate()
-  const entries = useRefreshableSlotEntries(['menu.item'])
   const context = useSlotHostContext(extra)
+  const entries = useRefreshableSlotEntries(['menu.item'], {
+    enabled,
+    when: context,
+    accept: (entry) => entry.descriptor.slot === 'menu.item' && entry.descriptor.target === target,
+  })
   return menuRows(entries, target, t, context).map((row) => ({
     key: 'plugin:' + row.key,
     label: row.label,

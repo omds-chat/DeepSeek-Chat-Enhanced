@@ -101,8 +101,8 @@ const POLICIES: Record<CoreCapabilityId, Policy> = {
   // 登记与读取共用一个窗口：每次 settings.register 占一个名额，settings.values、
   // settings.overrides 的读取与 settings.onChange 的登记同样计数；超时只对异步成员 overrides 生效
   'settings:surface': { limit: 60, windowMs: 10000, timeoutMs: 3000 },
-  // 登记型成员：registerSlot、onSlotAction 与 onSlotData 各占一个名额，
-  // 槽位动作回调与页面数据索取由引擎发起，不再占用名额
+  // 登记型成员：registerSlot、onSlotAction、onSlotData 与 onSlotDocument 各占一个名额，
+  // 槽位动作、数据与文档回调由引擎发起，不再占用名额
   'ui:slot': { limit: 20, windowMs: 10000 },
   // 引擎启动时登记一次补丁来源，同样不经过插件上下文
   'chat:request-source': { limit: 0, windowMs: 10000 },
@@ -510,9 +510,9 @@ export const createPluginContext = ({
         report('pluginSlotRejected', { id: manifest.id, reason: 'duplicate-id' })
         throw new PluginSlotError('duplicate-id')
       }
-      declareSlot(manifest.id, check.descriptor)
+      const generation = declareSlot(manifest.id, check.descriptor)
       const dispose = () => {
-        forgetSlot(manifest.id, check.descriptor.slot, check.descriptor.id)
+        forgetSlot(manifest.id, check.descriptor.slot, check.descriptor.id, generation)
       }
       record.disposers.add(dispose)
       return { slot: check.descriptor.slot, id: check.descriptor.id, dispose }
@@ -534,7 +534,7 @@ export const createPluginContext = ({
       return dispose
     },
     /**
-     * 登记槽位数据处理器。宿主进入页面或动作返回刷新指示时同步索取当前模型,
+     * 登记槽位数据处理器。宿主进入页面、动作返回刷新指示, 或位置/派发型表面实际渲染且可见时同步索取模型,
      * 登记口径与槽位动作回调相同。
      */
     onSlotData: (slot, handler) => {

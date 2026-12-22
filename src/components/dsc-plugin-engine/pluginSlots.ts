@@ -12,11 +12,11 @@ import type { SlotDocumentHandler } from './pluginDocuments.js'
  * 插件 UI 槽位(ui:slot)的引擎侧实现。
  * 槽位是宿主界面上的一类登记位置, 位置数量与能力数量解耦: 能力只给一个 ui:slot,
  * 具体位置由封闭的 slot 枚举界定, 清单再以 slots 白名单逐位置授权。
- * 插件在激活期用 context.ui.registerSlot(descriptor) 登记一份声明式描述, 宿主据此渲染;
+ * 插件在激活期用 context.ui.registerSlot(slot, descriptor) 登记一份声明式描述, 宿主据此渲染;
  * 与 settings:surface 同法, 插件只交描述、不交控件, 渲染、i18n 与样式全部归宿主。
- * 页面数据由登记时的描述作为缺省模型; 插件实现 ui:slot-data 挂载点后,
- * 宿主在进入页面与动作返回刷新指示时向插件索取当前模型, 同步返回 null 表示沿用登记描述。
- * 页面动作经 ui:slot-action 挂载点同步回调插件, 载荷带 slot; 异步工作由插件自行发起并用 notify 提示。
+ * 数据模型以登记描述作为缺省; 插件用 context.ui.onSlotData 登记处理器后,
+ * 宿主在页面进入/动作刷新, 或位置型与派发型表面实际渲染且可见时索取当前模型, null 表示沿用登记描述。
+ * 槽位动作经 context.ui.onSlotAction 同步回调, 文档通道经 context.ui.onSlotDocument 异步存取。
  */
 
 /** 槽位枚举: nav.panel 是侧边栏导航行 + 主区整页 */
@@ -1021,9 +1021,10 @@ export const checkSlotDescriptor = (
  * 槽位 id 在同一槽位内跨插件唯一(先登记者占位), 同插件重复登记同 id 时替换前一份;
  * 停用随引擎清理: 登记返回的句柄带释放函数, 进入插件的 disposer 集合。
  */
-type DeclaredSlot = { descriptor: SlotDescriptor; seq: number }
+type DeclaredSlot = { descriptor: SlotDescriptor; seq: number; generation: number }
 const declared = new Map<SlotName, Map<string, Map<string, DeclaredSlot>>>()
 let nextSeq = 0
+let nextGeneration = 0
 
 /**
  * 该插件能否占用槽位内的这个 id。
@@ -1035,8 +1036,12 @@ export const canClaimSlotId = (slot: SlotName, id: string, pluginId: string): bo
   return owners === undefined || owners.has(pluginId)
 }
 
-/** 登记一份槽位描述; 调用方先用 canClaimSlotId 判定跨插件撞名 */
-export const declareSlot = (pluginId: string, descriptor: SlotDescriptor): void => {
+/**
+ * 登记一份槽位描述; 调用方先用 canClaimSlotId 判定跨插件撞名。
+ * 同插件重登记同槽位同 id 时保留排序 seq、覆盖描述, 并换新 generation。
+ * 返回本次登记的 generation, 供句柄 dispose 核对, 避免旧句柄删掉新登记。
+ */
+export const declareSlot = (pluginId: string, descriptor: SlotDescriptor): number => {
   let byId = declared.get(descriptor.slot)
   if (!byId) {
     byId = new Map<string, Map<string, DeclaredSlot>>()
@@ -1049,16 +1054,31 @@ export const declareSlot = (pluginId: string, descriptor: SlotDescriptor): void 
   }
   const existing = owners.get(pluginId)
   const seq = existing ? existing.seq : nextSeq++
-  owners.set(pluginId, { descriptor, seq })
+  const generation = ++nextGeneration
+  owners.set(pluginId, { descriptor, seq, generation })
   announceSlotChange()
+  return generation
 }
 
-/** 撤销单个登记 */
-export const forgetSlot = (pluginId: string, slot: SlotName, id: string): void => {
+/**
+ * 撤销单个登记。给出 generation 时只撤销同代登记; 旧句柄的 dispose 对不上当前代次时是空操作。
+ * 省略 generation 时按插件/槽位/id 直接撤销, 供卸载兜底以外的内部清理使用。
+ */
+export const forgetSlot = (
+  pluginId: string,
+  slot: SlotName,
+  id: string,
+  generation?: number
+): void => {
   const owners = declared.get(slot)?.get(id)
-  if (!owners || !owners.delete(pluginId)) {
+  const current = owners?.get(pluginId)
+  if (!owners || !current) {
     return
   }
+  if (generation !== undefined && current.generation !== generation) {
+    return
+  }
+  owners.delete(pluginId)
   if (owners.size === 0) {
     declared.get(slot)?.delete(id)
   }
@@ -1260,7 +1280,8 @@ export type SlotModelResult =
   | { readonly ok: false; readonly code: 'no-slot' }
 
 /**
- * 读当前页面模型。插件实现了 ui:slot-data 时以同步处理器的返回为准:
+ * 读当前槽位模型; 页面型得到页面模型, 位置型与派发型可回流同槽位描述以刷新文案。
+ * 插件用 onSlotData 登记了处理器时以同步返回为准:
  * 返回值按登记期同一份校验收敛, 非法、抛错或 slot/id 与所请求页面不一致时回落到登记时的缺省模型;
  * 返回 null 表示沿用登记描述; 未实现挂载点时直接用缺省模型, 页面静态显示。
  */

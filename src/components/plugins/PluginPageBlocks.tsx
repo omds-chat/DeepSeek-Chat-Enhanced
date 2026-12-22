@@ -121,19 +121,27 @@ export const useSlotPageModel = (page: SlotPageRef): SlotPageModel => {
     panels.find((item) => item.pluginId === page.pluginId && item.id === page.id)?.pluginName ??
     page.pluginId
   const revision = useSyncExternalStore(subscribeSlotRegistry, slotRegistryRevision)
-  const [state, setState] = useState<PageLoadState>({ kind: 'loading' })
+  const pageKey = page.pluginId + '\u0000' + page.slot + '\u0000' + page.id
+  const [loaded, setLoaded] = useState<{ key: string; state: PageLoadState }>(() => ({
+    key: pageKey,
+    state: { kind: 'loading' },
+  }))
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
+    setLoaded({ key: pageKey, state: { kind: 'loading' } })
     const engine = getPluginEngine()
     const result = engine?.readSlot(page.pluginId, page.slot, page.id)
     if (!result || !result.ok || !isPageDescriptor(result.model)) {
-      setState({ kind: 'missing' })
+      setLoaded({ key: pageKey, state: { kind: 'missing' } })
       return
     }
-    setState({ kind: 'ready', model: result.model })
-  }, [page.pluginId, page.slot, page.id, reload, revision])
+    setLoaded({ key: pageKey, state: { kind: 'ready', model: result.model } })
+  }, [pageKey, page.pluginId, page.slot, page.id, reload, revision])
 
+  // 页面身份一变, 旧模型即便还在 state 里也不参与本帧渲染, 先呈加载态再读新页
+  const state: PageLoadState =
+    loaded.key === pageKey ? loaded.state : { kind: 'loading' }
   const model = state.kind === 'ready' ? state.model : null
   // 表单模型随页面模型重建: 刷新指示到达时脏值草稿一并丢弃
   const formModel = useMemo(() => (model ? buildFormModel(model) : null), [model])

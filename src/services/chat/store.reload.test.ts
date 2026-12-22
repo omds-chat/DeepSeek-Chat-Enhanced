@@ -120,6 +120,20 @@ class FakeObjectStore {
     return this.request(() => structuredClone(this.state().records))
   }
 
+  openCursor(): FakeIdbRequest {
+    const cursorAt = (index: number): unknown => {
+      const records = this.state().records
+      if (index >= records.length) {
+        return null
+      }
+      return {
+        value: structuredClone(records[index]),
+        continue: () => this.request(() => cursorAt(index + 1)),
+      }
+    }
+    return this.request(() => cursorAt(0))
+  }
+
   delete(key: unknown): FakeIdbRequest {
     return this.request(() => {
       const records = this.state().records
@@ -279,7 +293,12 @@ host.__API_ORIGIN__ = 'https://api.example.com'
 host.document = { visibilityState: 'visible' }
 
 const { loadSession, saveSession } = await import('./db.js')
-const { initChat, selectSession, useChatStore } = await import('./store.js')
+const { initChat, replaceHistory, removeSession, selectSession, useChatStore } = await import(
+  './store.js'
+)
+const { openSlotPage, returnToChat, usePluginView } = await import(
+  '../../components/plugins/pluginViewState.js'
+)
 
 const T = 1_000_000
 const providerId = 'provider-streaming-reload'
@@ -418,4 +437,35 @@ test('重载已存的 streaming 内置直连 refusal：仍按 legacy 规则丢�
   assert.equal(reply.stopReason, 'refusal')
   assert.equal(reply.provider, undefined)
   assert.deepEqual(reply.blocks, [])
+})
+
+test('删除非活动会话不关闭根作用域的插件页面', async () => {
+  useChatStore.setState({ activeId: null })
+  openSlotPage({ slot: 'nav.panel', pluginId: 'dsc-root', id: 'board' })
+  try {
+    assert.equal(await removeSession(legacyId), true)
+    assert.equal(useChatStore.getState().activeId, null)
+    assert.deepEqual(usePluginView.getState().activePanelId, {
+      slot: 'nav.panel',
+      pluginId: 'dsc-root',
+      id: 'board',
+    })
+  } finally {
+    returnToChat()
+  }
+})
+
+test('删除活动会话会把主区插件页一并退回会话', async () => {
+  useChatStore.setState({ activeId: providerId })
+  openSlotPage({ slot: 'conversation.tabs', pluginId: 'dsc-tab', id: 'notes' })
+  assert.equal(await removeSession(providerId), true)
+  assert.equal(useChatStore.getState().activeId, null)
+  assert.equal(usePluginView.getState().activePanelId, null)
+})
+
+test('替换历史清空会话时无条件关闭主区插件页', async () => {
+  openSlotPage({ slot: 'nav.panel', pluginId: 'dsc-root', id: 'board' })
+  assert.equal(await replaceHistory(async () => {}), 0)
+  assert.equal(useChatStore.getState().activeId, null)
+  assert.equal(usePluginView.getState().activePanelId, null)
 })

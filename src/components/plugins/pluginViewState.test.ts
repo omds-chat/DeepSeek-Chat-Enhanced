@@ -13,6 +13,7 @@ import {
   returnToChat,
   selectPanel,
   settleRevokedPage,
+  settleUnavailableSlotPage,
   usePluginView,
   type PanelId,
   type SlotPageRef,
@@ -301,4 +302,24 @@ test('settleRevokedPage：停留在会话或静态面板时不回退、不改变
   assert.equal(usePluginView.getState(), atSettings)
   assert.equal(usePluginView.getState().activePanelId, 'settings')
   assert.deepEqual(notified, [])
+})
+
+test('settleUnavailableSlotPage：仍登记但当前不可见时静默关闭页面', () => {
+  openSlotPage(page)
+  const notified: SlotPageRef[] = []
+  assert.equal(settleUnavailableSlotPage([page], [], (item) => notified.push(item)), 'hidden')
+  assert.equal(usePluginView.getState().activePanelId, null)
+  assert.deepEqual(notified, [])
+})
+
+test('settleUnavailableSlotPage：登记消失按撤销关闭并提示一次，仍可见时保持原页', () => {
+  openSlotPage(page)
+  const notified: SlotPageRef[] = []
+  assert.equal(settleUnavailableSlotPage([page], [page], (item) => notified.push(item)), null)
+  assert.equal(usePluginView.getState().activePanelId, page)
+
+  assert.equal(settleUnavailableSlotPage([otherPage], [], (item) => notified.push(item)), 'revoked')
+  assert.equal(usePluginView.getState().activePanelId, null)
+  assert.equal(notified.length, 1)
+  assert.equal(notified[0], page)
 })

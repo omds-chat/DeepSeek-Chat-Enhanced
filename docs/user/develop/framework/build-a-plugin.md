@@ -111,7 +111,7 @@ export const activate = (context) => {
 | `export const manifest` | 安装依据。用户从地址安装时不必再提供清单;写在 `default` 导出对象上也能识别,模块顶层的具名导出优先 |
 | `capabilities` | 申请的能力,必须在核心能力表内且不得重复。未申请的能力被调用时抛 `PluginCapabilityError` |
 | `mounts` | 声明要挂载的位置。只有声明了 `session:changed` 才能调用 `context.events.on('session:changed', ...)`;只有声明了 `chat:before-request` 才能调用 `context.chat.onBeforeRequest(...)` |
-| `slots` | 声明要登记的 UI 槽位白名单。只有申请了能力 `ui:slot` 并把槽位写入 `slots`,才能用 `context.ui.registerSlot` 登记该槽位,并用 `context.ui.onSlotAction`、`context.ui.onSlotData` 与 `context.ui.onSlotDocument` 登记该槽位的动作、数据与文档处理器 |
+| `slots` | 声明要登记的 UI 槽位白名单。只有申请了能力 `ui:slot` 并把槽位写入 `slots`,才能用 `context.ui.registerSlot(slot, descriptor)` 登记该槽位,并用 `context.ui.onSlotAction`、`context.ui.onSlotData` 与 `context.ui.onSlotDocument` 登记该槽位的动作、数据与文档处理器 |
 | `conflicts` | 冲突的插件 id,在安装期与启用期都生效,两个方向都算:安装时本清单列出的插件已安装、或某个已安装插件的清单里声明排斥本插件,都会发出警告且不拒绝安装——对方处于启用状态时新插件保持停用并写入待决定记录,对方已停用时仅警告;启用时只算正在运行的插件,冲突则按保守策略处置——把冲突双方全部停用、把这组冲突写进待决定记录,再由用户在插件面板选择保留哪一个;两边互相声明时按双向冲突处置,方向只影响文案 |
 | `activate(context)` | 启动入口,可返回 Promise;抛错或超过 5 秒会让插件进入 `failed`,引擎与其他插件继续运行 |
 | `deactivate()` | 停用入口,可选,可返回 Promise,超时 3 秒;之后引擎执行 `events.on` 返回的释放函数并清空挂载点 |
@@ -143,7 +143,7 @@ export const activate = (context) => {
 
 上表的限流只约束调用次数。单次超时只对异步成员生效: `context.sessions.list`、`context.sessions.read`、`context.settings.locale`、`context.settings.overrides` 各 3 秒,外源请求由内核自己的超时中止(读取 10 秒、计数请求 5 秒),资产读取同样由内核在 10 秒后中止,`context.provider.run` 的 15 秒只覆盖「建立调用」这一段(`text.generate` 的回流在调用返回后惰性产出,不占这个预算);`context.sessions.rename`、`context.ui.notify` 与 `context.storage.get`、`set`、`remove` 是同步调用,没有超时;`context.settings.register`、`context.settings.values`、`context.settings.onChange` 与 `context.ui` 的四个槽位登记成员(`registerSlot`、`onSlotAction`、`onSlotData`、`onSlotDocument`)同为同步调用;`onSlotDocument` 登记后由宿主发起的 `load`/`save`/`importText`/`exportDocument` 回调是异步的,单次 15 秒超时。
 
-`events:session` 与 `chat:request` 的限流只算登记次数:每次 `context.events.on`、每次 `context.chat.onBeforeRequest` 各占一个名额,之后的事件回调与请求前调用由引擎发起,不再占用名额。`ui:slot` 同为登记型成员:每次 `context.ui.registerSlot`、`context.ui.onSlotAction`、`context.ui.onSlotData`、`context.ui.onSlotDocument` 各占一个名额,槽位动作、页面数据与文档回调由引擎发起,不占名额。同一插件在一次激活内最多登记 5 个事件处理器,第 6 次登记在 10 秒窗口内抛 `PluginRateLimitError` 并提示 `pluginCallRateLimited`,窗口滚过之后可以继续登记。请求前处理器另有 10 毫秒的单次预算,见下文「[请求前补丁](#请求前补丁)」。
+`events:session` 与 `chat:request` 的限流只算登记次数:每次 `context.events.on`、每次 `context.chat.onBeforeRequest` 各占一个名额,之后的事件回调与请求前调用由引擎发起,不再占用名额。`ui:slot` 同为登记型成员:每次 `context.ui.registerSlot`、`context.ui.onSlotAction`、`context.ui.onSlotData`、`context.ui.onSlotDocument` 各占一个名额,槽位动作、槽位数据与文档回调由引擎发起,不占名额。同一插件在一次激活内最多登记 5 个事件处理器,第 6 次登记在 10 秒窗口内抛 `PluginRateLimitError` 并提示 `pluginCallRateLimited`,窗口滚过之后可以继续登记。请求前处理器另有 10 毫秒的单次预算,见下文「[请求前补丁](#请求前补丁)」。
 
 `net:fetch` 只对内置插件开放。第三方插件在清单里申请它时,安装结果为 `unknown-capability`,与申请一个不存在的能力表现一致;调用层还会再校验一次。第三方插件需要联网时由宿主决定是否开放,口径见上文「[联网](#联网)」。
 
@@ -366,7 +366,7 @@ export const activate = (context) => {
 
 ### 注册插件 UI 槽位
 
-插件可以给宿主贡献一块自己的界面:清单申请能力 `ui:slot`,并用 `slots` 白名单逐个声明要登记的槽位,激活期用 `context.ui.registerSlot(descriptor)` 登记一份声明式描述。描述里的 `slot` 决定落点。DeepSeek-Chat-Enhanced 本版开放十三个槽位。每个槽位在预设目录里有 kind (`add` 或 `dispatch`), scope (`root` 或 `session`) 与 replaceRisk。本轮不开放 replace。描述可带可选 `priority` 与 `when`。这是可选项:不登记就没有任何入口,插件不碰 `ui:slot` 时界面与现在没有区别。与设置表面同法,插件只交描述、不交控件,不写任何界面代码。
+插件可以给宿主贡献一块自己的界面:清单申请能力 `ui:slot`,并用 `slots` 白名单逐个声明要登记的槽位,激活期用 `context.ui.registerSlot(slot, descriptor)` 登记一份声明式描述,第一个参数 `slot` 决定落点,描述体不带 `slot` 字段。DeepSeek-Chat-Enhanced 本版开放十三个槽位。每个槽位在预设目录里有 kind (`add` 或 `dispatch`), scope (`root` 或 `session`) 与 replaceRisk。本轮不开放 replace。描述可带可选 `priority` 与 `when`。这是可选项:不登记就没有任何入口,插件不碰 `ui:slot` 时界面与现在没有区别。与设置表面同法,插件只交描述、不交控件,不写任何界面代码。
 
 可用槽位:
 
@@ -386,7 +386,7 @@ export const activate = (context) => {
 | `conversation.header.actions` | 位置型, add, session | 会话页头动作 | `id`, `labelKey` 或 `label`, `actionKey`, `order`?, `priority`?, `when`? |
 | `message.card` | 派发型, dispatch, session | 对应角色消息上的受限卡片 | `id`, `key`(`user`/`assistant`), `titleKey` 或 `title`, `textKey` 或 `text`, `items`?, `order`?, `priority`?, `when`? |
 
-页面型槽位选中后渲染该页面:`nav.panel`、`conversation.tabs` 与 `settings.page` 在主区整块渲染(设置里的插件页渲染在设置分组内),页面顶部是回到会话的面包屑;`session.panel.section` 与 `nav.side` 渲染在会话视图可收起的右栏,前者按 `order` 排成带标题的段落,后者以标签切换且不改主区与会话上下文,两者都没有登记时右栏不渲染;位置型槽位没有整页,只渲染一个按钮、一条通知或一项菜单,点击经 `context.ui.onSlotAction` 登记的处理器回调插件。
+页面型槽位选中后渲染该页面:`nav.panel`、`conversation.tabs` 与 `settings.page` 在主区整块渲染(设置里的插件页渲染在设置分组内),页面顶部是回到会话的面包屑;`session.panel.section` 与 `nav.side` 渲染在会话视图可收起的右栏,前者按 priority 升序、再按 order 升序、再按登记序排成带标题的段落,后者以标签切换且不改主区与会话上下文,两者都没有登记时右栏不渲染;位置型与派发型槽位没有整页,只渲染按钮、通知条、动作行、菜单项或受限卡片,点击经 `context.ui.onSlotAction` 登记的处理器回调插件。
 
 ```ts
 export const manifest = {
@@ -400,7 +400,6 @@ export const manifest = {
 
 export const activate = (context) => {
   const page = {
-    slot: 'nav.panel',
     id: 'catalog',
     title: '资产目录',
     iconKey: 'browse',
@@ -417,17 +416,17 @@ export const activate = (context) => {
       { id: 'ops', type: 'actions', items: [{ key: 'refresh-all', label: '刷新目录' }] },
     ],
   }
-  const handle = context.ui.registerSlot(page)
+  const handle = context.ui.registerSlot('nav.panel', page)
 
   // 用户点击动作按钮时同步回调:载荷 { slot, id, actionId, itemKey?, form? }
   context.ui.onSlotAction(handle.slot, (payload) => {
     context.log('slot action: ' + payload.actionId + ' on ' + payload.slot + '/' + payload.id)
     // 异步工作(如安装资产)由插件自行发起,完成后用 notify 提示;
-    // 返回 { refresh: true } 让宿主重新索取页面模型
+    // 返回 { refresh: true } 让宿主重新索取当前槽位模型
     return { refresh: true }
   })
 
-  // 宿主进入页面或收到刷新指示时同步索取当前模型;返回 null 表示沿用登记时的描述
+  // 页面实际渲染或收到刷新指示时同步索取当前模型;返回 null 表示沿用登记时的描述
   context.ui.onSlotData(handle.slot, (slot, id) => {
     if (slot !== 'nav.panel' || id !== 'catalog') {
       return null
@@ -436,8 +435,7 @@ export const activate = (context) => {
   })
 
   // 位置型槽位:输入框下方工具条里的一个按钮,点击走同一份回调(actionId 是 actionKey)
-  context.ui.registerSlot({
-    slot: 'composer.toolbar',
+  context.ui.registerSlot('composer.toolbar', {
     id: 'quick-insert',
     label: '快速插入',
     actionKey: 'quick-insert',
@@ -445,8 +443,7 @@ export const activate = (context) => {
   })
 
   // 位置型槽位:输入框上方的一条通知条,颜色随 tone
-  context.ui.registerSlot({
-    slot: 'composer.notice',
+  context.ui.registerSlot('composer.notice', {
     id: 'slow-network',
     tone: 'warning',
     text: '网络较慢,发送前请确认附件已上传完成',
@@ -458,14 +455,18 @@ export const activate = (context) => {
 
 | 字段 | 必填 | 说明 |
 |:---:|:---:|:---:|
-| `slot` | 是 | 槽位名,必须在宿主槽位枚举内且已写入清单 `slots` 白名单 |
+| `slot`(登记第一个参数) | 是 | 槽位名,必须在宿主槽位枚举内且已写入清单 `slots` 白名单;描述体不带 `slot` 字段 |
 | `id` | 是 | `^[a-z][a-z0-9-]{0,63}$`,同一槽位内跨插件唯一(先登记者占位),与插件 id 共同构成页面入口的键 |
 | `titleKey` / `title` | 是 | 二选一:`titleKey` 用宿主 i18n 字典里的键,`title` 直接给文案(1 到 40 字符);导航行、标签与设置入口的名字用它 |
 | `iconKey` | 否 | 图标键,由宿主图标查表解析,未命中时用通用插件图标 |
-| `order` | 否 | 同槽位内的排序键,升序,同值按登记顺序,未给按 0 |
+| `order` | 否 | 同槽位内的次排序键,升序,同值按登记顺序,未给按 0;先按 priority 排 |
+| `priority` | 否 | 排序优先键,升序,数值越小越靠前,未给按 0;同值再按 `order` |
+| `when` | 否 | 宿主求值的显示条件,取值与判定见下文;省略按 `always` |
 | `blocks` | 是 | 1 到 64 个区块,按声明顺序渲染 |
 
-位置型槽位的描述字段见上文「可用槽位」表:共同字段是 `id` 与可选的 `order`,`labelKey` / `textKey` 与 `label` / `text` 各自二选一(文本上限 2000 字符),`actionKey` 与 `id` 共用键词表;`composer.notice` 用 `tone`、`overlay.notice` 用 `level`,取值都是 `info`/`warning`/`error`;`menu.item` 的 `target` 取 `message` 或 `session`;它们都不带 `blocks`。
+位置型与派发型槽位的描述字段见上文「可用槽位」表:共同字段是 `id` 与可选的 `order`、`priority`、`when`,`labelKey` / `textKey` 与 `label` / `text` 各自二选一(文本上限 2000 字符),`actionKey` 与 `id` 共用键词表;`composer.notice` 用 `tone`、`overlay.notice` 用 `level`,取值都是 `info`/`warning`/`error`;`menu.item` 的 `target` 取 `message` 或 `session`;它们都不带 `blocks`。
+
+同一槽位内先按 `priority` 升序(数值越小越靠前,未给按 0)、同值再按 `order` 升序(未给按 0)、再按登记序排列。`scope=session` 的槽位在无活动会话时不投影,`scope=root` 的槽位不受此限。`when` 词表是 `always`、`has-session`、`no-session`、`idle`、`generating`、`assistant-message`、`user-message`、`last-message`,省略按 `always`,非法值登记期按 `invalid-when` 拒绝;宿主求值,插件不交函数,不命中不渲染。`always` 恒命中;`has-session`/`no-session` 对应有无活动会话;`idle` 为有活动会话且未在生成,`generating` 为当前活动会话正在生成;`assistant-message`/`user-message` 按所在消息的角色命中;`last-message` 表示属于最后一轮的消息: 最后一条消息总是命中,最后一条为 assistant 时紧邻其前的 user 消息也命中,其余消息(包括末尾连续两条 user 时较早的那条)不命中,不按角色限定。消息角色与末轮标志只在消息落点提供,非消息槽位上的这三个条件不命中。当前停留的插件页因 `when` 或 `scope=session` 不再投影时静默退回会话;插件停用或卸载导致登记撤销时退回并给一次气泡提示。
 
 区块五种:
 
@@ -477,16 +478,16 @@ export const activate = (context) => {
 | `actions` | `{ items }` | 按钮组(至多 8 个),每项 `{ key, labelKey 或 label }`,键不得重复 |
 | `document` | `{ labelKey? 或 label? }` | 轻量入口;schema、值与 revision 走 `context.ui.onSlotDocument` 的独立异步通道,不受页面描述 8 KB 上限约束,见下文「通用文档编辑」 |
 
-校验即拒绝:槽位不在枚举、槽位未写入清单白名单、同槽位内 id 与其他插件重复、非法 id、非法文案、非法图标键、非法排序、非法动作键、非法 `tone`/`level`、非法 `target`、空区块、重复区块 id、未知区块类型、非法条目、非法动作、非法说明文字、非法表单字段、跨区块重复字段键或超规模都让整份注册失败,抛 `PluginSlotError`,`code` 是结构化的问题码,并提示 `pluginSlotRejected`(白名单缺失另提示 `pluginSlotNotGranted`);描述序列化后不超过 8 KB。登记返回带槽位名与页面 id 的句柄,释放函数停用随引擎清理;同一插件重复登记同 id 槽位时替换前一份。
+校验即拒绝:槽位不在枚举、槽位未写入清单白名单、同槽位内 id 与其他插件重复、非法 id、非法文案、非法图标键、非法排序、非法 `priority`、非法 `when`、非法动作键、非法 `tone`/`level`、非法 `target`、空区块、重复区块 id、未知区块类型、非法条目、非法动作、非法说明文字、非法表单字段、跨区块重复字段键或超规模都让整份注册失败,抛 `PluginSlotError`,`code` 是结构化的问题码,并提示 `pluginSlotRejected`(白名单缺失另提示 `pluginSlotNotGranted`);描述序列化后不超过 8 KB。登记返回带槽位名与页面 id 的句柄,释放函数停用随引擎清理;同一插件重复登记同 id 槽位时替换前一份。
 
-动作与数据的约定:
+三个回调的约定:
 
-- 用户点击动作按钮、工具条按钮或菜单项时,引擎同步调用 `onSlotAction(slot, handler)` 登记的处理器一次,载荷 `{ slot, id, actionId, itemKey?, form? }`:`slot` 一定出现(同一份回调可服务本插件登记的多个槽位),`itemKey` 在 list 逐条动作、消息操作行(消息 id)与菜单项(会话 id 或消息 id)上出现,`form` 是页面表单区块的当前草稿值,页面没有表单区块时不出现。
-- 处理器同步返回 `{ refresh: true }` 表示页面数据已变化,宿主随即调 `onSlotData(slot, handler)` 登记的处理器索取新模型;返回其他值或什么都不返回时页面保持原样。异步工作由插件自行发起,完成后用 `context.ui.notify` 提示。位置型槽位没有页面模型,返回刷新指示不会触发额外索取。
-- 未实现 `onSlotData` 时宿主用登记时的描述静态显示;实现了的话,宿主在进入页面与收到刷新指示时索取当前模型,返回的模型按登记期同一份校验,非法、抛错或 slot/id 与所请求页面不一致时回落到缺省模型,返回 null 表示沿用登记描述。
+- 用户点击动作按钮、工具条按钮、消息动作行或菜单项时,引擎同步调用 `onSlotAction(slot, handler)` 登记的处理器一次,载荷 `{ slot, id, actionId, itemKey?, form? }`:`slot` 一定出现(同一份回调可服务本插件登记的多个槽位),`itemKey` 在 list 逐条动作、消息操作行(消息 id)与菜单项(会话 id 或消息 id)上出现,`form` 是页面表单区块的当前草稿值,页面没有表单区块时不出现。
+- 动作处理器同步返回 `{ refresh: true }` 表示槽位数据已变化,宿主重新索取当前槽位模型:页面型页面重读,实际渲染的位置型与派发型表面重新读取其可见登记的同槽位描述以刷新文案与动作模型;返回其他值或什么都不返回时不额外索取。异步工作由插件自行发起,完成后用 `context.ui.notify` 提示,数据等用户下次进入、下一次刷新指示或该表面下一次读取时再更新。
+- 页面型槽位走页面模型:宿主在实际渲染该页面视图时读取(`useSlotPageModel`/`engine.readSlot`),进入页面、槽位重新登记或动作返回刷新指示时重读。位置型与派发型槽位可经 `onSlotData` 刷新:仅在宿主实际渲染对应表面,且该登记项在 `scope`/`when` 与表面自身过滤(角色、side、target、菜单已打开、消息处于可操作状态等)都命中时才调用;隐藏项、未挂载表面与 `engine.slots()`、公共登记表读取不触发,页面型槽位不进入这条刷新通道。
+- 页面与位置型/派发型的数据处理器返回值都按登记期同一份校验收敛:非法、抛错或 slot/id 与所请求槽位/登记项不一致时回落到登记时的缺省模型,返回 null 表示沿用登记描述;未实现 `onSlotData` 时直接使用登记时的描述(页面静态显示,位置/派发面不刷新),原因写插件日志。
 - 页面表单的值只活在宿主侧:改动即脏、字段级非法给出问题文案、可重置为默认,没有落盘动作;用户点击动作按钮时随载荷交给插件。
-- 槽位动作、页面数据与文档回调都由引擎发起,不占限流名额;`ui:slot` 的限流按登记次数计(`registerSlot`、`onSlotAction`、`onSlotData`、`onSlotDocument` 每次登记各占一个名额)。
-- 位置型槽位没有数据回流:登记即显示,撤销即消失。需要按状态变化的功能请改登记内容并重新 `registerSlot`(同一插件同 id 会替换前一份),或用 `context.ui.notify` 发一条气泡提示。
+- 槽位动作、槽位数据与文档回调都由引擎发起,不占限流名额;`ui:slot` 的限流按登记次数计(`registerSlot`、`onSlotAction`、`onSlotData`、`onSlotDocument` 每次登记各占一个名额,20 次 / 10 秒)。
 
 #### 通用文档编辑（document 区块）
 
@@ -503,8 +504,7 @@ const schema = {
   ],
 }
 
-const handle = context.ui.registerSlot({
-  slot: 'nav.panel',
+const handle = context.ui.registerSlot('nav.panel', {
   id: 'doc-page',
   title: '文档',
   blocks: [{ id: 'document', type: 'document', label: '内容' }],

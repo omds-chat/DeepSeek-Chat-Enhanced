@@ -9,6 +9,7 @@ import {
   SLOT_NAMES,
   checkSlotDescriptor,
   declareSlot,
+  forgetSlot,
   forgetSlots,
   slotEntries,
 } from './pluginSlots.js'
@@ -207,4 +208,43 @@ test('slotEntries 按 priority 再 order 再登记序排列', () => {
   assert.deepEqual(ids, ['early-low-order', 'early-high-order', 'late'])
   forgetSlots(pluginA)
   forgetSlots(pluginB)
+})
+
+test('同插件同槽位同 id 重登记换新代次, 旧句柄的释放不撤销新登记', () => {
+  const pluginId = 'dsc-slot-generation'
+  forgetSlots(pluginId)
+  try {
+    const oldCheck = checkSlotDescriptor(
+      { slot: 'composer.toolbar', id: 'run', label: 'Old', actionKey: 'run' },
+      acceptKey
+    )
+    const newCheck = checkSlotDescriptor(
+      { slot: 'composer.toolbar', id: 'run', label: 'New', actionKey: 'run' },
+      acceptKey
+    )
+    assert.equal(oldCheck.ok && newCheck.ok, true)
+    if (!oldCheck.ok || !newCheck.ok) {
+      return
+    }
+
+    const oldGeneration = declareSlot(pluginId, oldCheck.descriptor)
+    const newGeneration = declareSlot(pluginId, newCheck.descriptor)
+    assert.notEqual(newGeneration, oldGeneration)
+
+    forgetSlot(pluginId, 'composer.toolbar', 'run', oldGeneration)
+    const kept = slotEntries().find(
+      (entry) => entry.pluginId === pluginId && entry.slot === 'composer.toolbar' && entry.id === 'run'
+    )
+    assert.equal(kept?.descriptor, newCheck.descriptor)
+
+    forgetSlot(pluginId, 'composer.toolbar', 'run', newGeneration)
+    assert.equal(
+      slotEntries().some(
+        (entry) => entry.pluginId === pluginId && entry.slot === 'composer.toolbar' && entry.id === 'run'
+      ),
+      false
+    )
+  } finally {
+    forgetSlots(pluginId)
+  }
 })

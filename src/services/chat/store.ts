@@ -465,6 +465,8 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
       sessionSaveErrors: {},
       activeId: null,
     })
+    // 替换历史会清掉活动会话, 主区插件页一并回到会话, 避免停在已失效的会话作用域页
+    returnToChat()
     return summaries.length
   } finally {
     set({ importingHistory: false })
@@ -552,6 +554,7 @@ const removeSessionData = async (id: string): Promise<boolean> => {
     unsavedSessions.delete(id)
     pendingFiles.delete(id)
     clearDraft(id)
+    const closesActiveSession = get().activeId === id
     set((state) => ({
       sessions: state.sessions.filter((session) => session.id !== id),
       sessionCache: Object.fromEntries(
@@ -565,6 +568,11 @@ const removeSessionData = async (id: string): Promise<boolean> => {
       ),
       activeId: state.activeId === id ? null : state.activeId,
     }))
+    // 删除活动会话后主区回到会话: 会话作用域的插件页不能继续停在已消失的会话上
+    // 只认本次删掉的会话, 不因原本就在欢迎页或根作用域插件页而误关闭
+    if (closesActiveSession) {
+      returnToChat()
+    }
     return true
   } catch (error) {
     db.reportStorageError('delete session')(error)

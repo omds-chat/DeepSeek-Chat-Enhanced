@@ -30,8 +30,8 @@ const levelClass = (level: NoticeLevel): string =>
 /** 输入框上方的通知条; 一条登记一项 */
 export const ComposerNotices = () => {
   const t = useTranslate()
-  const entries = useRefreshableSlotEntries(['composer.notice'])
   const context = useSlotHostContext()
+  const entries = useRefreshableSlotEntries(['composer.notice'], { when: context })
   const rows = composerNoticeRows(entries, t, context)
   if (rows.length === 0) {
     return null
@@ -50,8 +50,12 @@ export const ComposerNotices = () => {
 /** 输入框下方工具条里的插件按钮; 左右分开渲染, 缺省 side 落在右侧 */
 export const ComposerToolbar = ({ side }: { side: 'left' | 'right' }) => {
   const t = useTranslate()
-  const entries = useRefreshableSlotEntries(['composer.toolbar'])
   const context = useSlotHostContext()
+  const entries = useRefreshableSlotEntries(['composer.toolbar'], {
+    when: context,
+    accept: (entry) =>
+      entry.descriptor.slot === 'composer.toolbar' && (entry.descriptor.side ?? 'right') === side,
+  })
   const rows = composerToolbarRows(entries, t, context, side)
   if (rows.length === 0) {
     return null
@@ -76,8 +80,8 @@ export const ComposerToolbar = ({ side }: { side: 'left' | 'right' }) => {
 /** 会话页头的插件动作按钮 */
 export const ConversationHeaderActions = () => {
   const t = useTranslate()
-  const entries = useRefreshableSlotEntries(['conversation.header.actions'])
   const context = useSlotHostContext()
+  const entries = useRefreshableSlotEntries(['conversation.header.actions'], { when: context })
   const rows = conversationHeaderActionRows(entries, t, context)
   if (rows.length === 0) {
     return null
@@ -103,8 +107,8 @@ export const ConversationHeaderActions = () => {
 export const PluginNoticeStack = () => {
   const t = useTranslate()
   const { plugins } = useSlotRegistry()
-  const entries = useRefreshableSlotEntries(['overlay.notice'])
   const context = useSlotHostContext()
+  const entries = useRefreshableSlotEntries(['overlay.notice'], { when: context })
   const groups = overlayNoticeGroups(entries, plugins, t, context)
   if (groups.length === 0) {
     return null
@@ -172,8 +176,11 @@ export const MessagePluginCards = ({
   isLast: boolean
 }) => {
   const t = useTranslate()
-  const entries = useRefreshableSlotEntries(['message.card'])
   const context = useSlotHostContext({ messageRole: role, isLastMessage: isLast })
+  const entries = useRefreshableSlotEntries(['message.card'], {
+    when: context,
+    accept: (entry) => entry.descriptor.slot === 'message.card' && entry.descriptor.key === role,
+  })
   const cards = messageCardRows(entries, t, role, context)
   if (cards.length === 0) {
     return null

@@ -113,3 +113,24 @@ export const settleRevokedPage = (
   notify(revoked)
   return revoked
 }
+
+/**
+ * 停留页不可用时的统一收口: 已从登记表消失算撤销(提示一次), 仍登记但当前 when/scope 不投影则静默退回。
+ * registeredPages 是全部仍登记的页面, visiblePages 是当前会话作用域与 when 下可投影的页面。
+ */
+export const settleUnavailableSlotPage = (
+  registeredPages: readonly SlotPageRef[],
+  visiblePages: readonly SlotPageRef[],
+  notifyRevoked: (page: SlotPageRef) => void
+): 'revoked' | 'hidden' | null => {
+  const active = usePluginView.getState().activePanelId
+  if (revokedSlotPage(active, registeredPages)) {
+    settleRevokedPage(registeredPages, notifyRevoked)
+    return 'revoked'
+  }
+  if (revokedSlotPage(active, visiblePages)) {
+    returnToChat()
+    return 'hidden'
+  }
+  return null
+}

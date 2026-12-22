@@ -71,14 +71,20 @@ export const AssistantMessage = memo(function AssistantMessage({
   const summaryEntry = `${message.id}-summary`
   const summaryOpen = isSearchPanelOpen(panelEntry, summaryEntry)
   // 插件登记的消息操作行按钮与右键菜单项; 载荷的 itemKey 带消息 id
-  const entries = useRefreshableSlotEntries(['message.actions'])
   const slotContext = useSlotHostContext({ messageRole: 'assistant', isLastMessage: isLast })
+  const contextMenu = useContextMenu()
+  const entries = useRefreshableSlotEntries(['message.actions'], {
+    when: slotContext,
+    enabled: !streaming,
+    accept: (entry) =>
+      entry.descriptor.slot === 'message.actions' &&
+      (entry.descriptor.key ?? 'assistant') === 'assistant',
+  })
   const pluginActionRows = messageActionRows(entries, t, 'assistant', slotContext)
   const pluginMenuItems = usePluginMenuItems('message', message.id, {
     messageRole: 'assistant',
     isLastMessage: isLast,
-  })
-  const contextMenu = useContextMenu()
+  }, contextMenu.point !== null)
   return (
     <div className={styles.message} onContextMenu={contextMenu.open}>
       {refused ? null : (

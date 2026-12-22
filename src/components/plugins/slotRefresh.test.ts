@@ -83,3 +83,18 @@ test('位置型表面只对指定可刷新槽位索取模型, 页面型与其它
   assert.equal(refreshed.find((entry) => entry.slot === 'conversation.tabs')?.descriptor, pageEntry.descriptor)
   assert.equal(refreshed.find((entry) => entry.slot === 'composer.toolbar')?.descriptor, toolbarEntry.descriptor)
 })
+
+test('表面过滤先于读取: 不命中当前表面的位置型登记不调用 readSlot', () => {
+  const calls: { slot: SlotName; id: string }[] = []
+  const readSlot = (_pluginId: string, slot: SlotName, id: string): SlotModelResult => {
+    calls.push({ slot, id })
+    return { ok: false, code: 'no-slot' }
+  }
+  applyRefreshableSlotModels(
+    [noticeEntry, toolbarEntry, pageEntry],
+    ['composer.notice', 'composer.toolbar', 'conversation.tabs'],
+    readSlot,
+    (entry) => entry.slot === 'composer.toolbar'
+  )
+  assert.deepEqual(calls, [{ slot: 'composer.toolbar', id: 'run' }])
+})

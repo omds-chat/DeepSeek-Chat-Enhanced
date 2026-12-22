@@ -13,6 +13,7 @@ import { AssistantMessage } from './AssistantMessage.js'
 import { ScrollToBottomContext } from './scrollContext.js'
 import { UserMessage } from './UserMessage.js'
 import type { Message } from '../../services/chat/types.js'
+import { isLastTurnMessage } from './lastTurn.js'
 
 /**
  * 会话共用可重试的附件上传失败入口，覆盖当前提问与历史消息中的附件。
@@ -178,6 +179,7 @@ export const MessageList = ({
         <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
           <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
             <div ref={contentRef} className={styles.column}>
+              {/* isLast 表示属于最后一轮, 供末轮动作行显示与 last-message when 共用 */}
               {messages.map((message, index) =>
                 message.role === 'user' ? (
                   <UserMessage
@@ -186,7 +188,7 @@ export const MessageList = ({
                     message={message}
                     retryUploadId={uploadRetryId}
                     isFirst={index === 0}
-                    isLast={index === lastIndex || index === lastIndex - 1}
+                    isLast={isLastTurnMessage(messages, index)}
                     busy={streaming}
                     versions={versions.get(message.id) ?? EMPTY_VERSIONS}
                     onSelectVersion={selectVersion}
@@ -196,7 +198,7 @@ export const MessageList = ({
                     key={message.id}
                     sessionId={session.id}
                     message={message}
-                    isLast={index === lastIndex}
+                    isLast={isLastTurnMessage(messages, index)}
                     streaming={streaming && index === lastIndex}
                     busy={streaming}
                     versions={versions.get(message.id) ?? EMPTY_VERSIONS}
