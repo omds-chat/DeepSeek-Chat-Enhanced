@@ -90,7 +90,9 @@
 }
 
 /*
- * 全局面板通知栈: 右上角悬浮卡片, 按插件分组, 不拦截页面点击。
+ * 全局面板通知栈: 右上角悬浮卡片, 按插件分组, 只展示文本, 不拦截页面点击。
+ * 卡片没有动作、链接或关闭控件, 栈与卡片都不接收指针事件, 覆盖在移动端抽屉、弹层上方时底层控件照常可点;
+ * 通知文本仍经 role=status/aria-live 提供给辅助技术。
  * 顶部让开轻提示: Toast 顶边 40px、高 34px(20 行高 + 7x2 内距, 描边改由投影承担不占高度)故底边 74px, 栈从 80px 起;
  * 层级低于 VersionNotice 的 1800, 两张浮层叠在一起时更新提示始终在上。
  */
@@ -113,7 +115,8 @@
   border-radius: var(--ds-radius-md);
   background-color: var(--dsw-alias-bg-layer-2);
   box-shadow: var(--ds-elevation-panel);
-  pointer-events: auto;
+  /* 纯展示通知: 不接收指针事件, 点击穿透给下层控件 */
+  pointer-events: none;
 }
 
 .overlayGroupHead {
