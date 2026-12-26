@@ -44,7 +44,6 @@ import {
   type PreferencesSnapshot,
 } from '../../services/preferences.js'
 import {
-  FullBackupApplyError,
   FullBackupError,
   applyFullBackup,
   exportFullBackup,
@@ -63,6 +62,7 @@ import { Button } from '../base/Button.js'
 import { IconButton } from '../base/IconButton.js'
 import { Select } from '../base/Select.js'
 import { showToast } from '../base/toastState.js'
+import { applyFullBackupWithFeedback } from './fullBackupFeedback.js'
 import { MobileHeader } from '../session/MobileHeader.js'
 import { ModelSetup } from './ModelSetup.js'
 import {
@@ -925,19 +925,9 @@ const useFullBackupImport = () => {
     setApplying(true)
     setStatus(null)
     try {
-      await applyFullBackup(pending.parsed)
-      setPending(null)
-      setStatus({ key: 'fullBackupImportSuccess' })
-    } catch (error) {
-      setPending(null)
-      setStatus({
-        key:
-          error instanceof FullBackupApplyError && error.rollbackFailed
-            ? 'fullBackupImportRollbackFailed'
-            : 'fullBackupImportFailed',
-        error: true,
-      })
+      await applyFullBackupWithFeedback(() => applyFullBackup(pending.parsed), setStatus)
     } finally {
+      setPending(null)
       applyingRef.current = false
       setApplying(false)
     }
